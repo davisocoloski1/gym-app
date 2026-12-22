@@ -31,6 +31,14 @@ Para usar uma URL diferente no desenvolvimento, incluindo um aparelho físico co
 
 A build de produção usa por padrão `https://gym-app-api-h28c.onrender.com/api/v1/`, endereço publicado no Render. `GYM_RELEASE_API_URL` permite substituir esse endereço por outro HTTPS. A configuração de segurança de rede bloqueia tráfego HTTP sem TLS nessa build. A URL padrão de desenvolvimento continua apontando para o backend local.
 
+## APK de distribuição
+
+Execute `./android/sign-release.ps1` a partir da raiz do repositório neste computador. O script usa as ferramentas do SDK local, compila a variante release, alinha e assina o APK e verifica sua assinatura e alinhamento. O arquivo final fica em `android/app/build/outputs/apk/release/Gym-App-<versão>.apk`.
+
+A chave de distribuição é mantida em `.tools/release-signing/gym-app-release.p12`, com a senha aleatória protegida pelo Windows DPAPI em `.tools/release-signing/password.dpapi`. Os dois arquivos ficam fora do Git. Preserve a chave original e sua senha de forma segura para permitir atualizações futuras do aplicativo instalado. O arquivo DPAPI é vinculado à conta Windows na qual foi criado. A chave de assinatura de distribuição é distinta da chave debug.
+
+As [ilustrações licenciadas](../docs/EXERCISE_IMAGES.md) do catálogo são incluídas no APK para exibição sem conexão quando o catálogo já estiver disponível no dispositivo.
+
 Para executar o teste do cliente Retrofit contra o FastAPI local já em execução:
 
 ```powershell

@@ -251,6 +251,8 @@ Decisões aprovadas:
 
 **Configuração de distribuição e conteúdo:** a URL HTTPS do Render foi definida como padrão de release do Android e o cliente Retrofit comprovou a conexão. O usuário aprovou o aviso de privacidade das fotos e as metas de cardio final de 20 minutos e 2 km em todos os cinco modelos. Os modelos existentes foram atualizados em desenvolvimento e produção preservando seus identificadores. A revisão de segurança incluiu o tratamento do IP de entrada pública do Render, com deploy e verificação de seu funcionamento. Os resultados estão registrados em [PROGRESS.md](PROGRESS.md).
 
+**Resultado final da disponibilização para uso pessoal:** as 87 ilustrações licenciadas foram integradas ao catálogo e publicadas em desenvolvimento e produção. O APK 0.1.0 foi gerado e assinado com chave de distribuição própria, com verificação de assinatura, alinhamento, versão, URL de produção e recursos internos. O teste em aparelho físico será realizado pelo próprio usuário após a entrega, por sua decisão. Consulte o [progresso](PROGRESS.md) e os [créditos das ilustrações](EXERCISE_IMAGES.md).
+
 ## Fluxo de trabalho
 
 - Cada etapa inclui código, testes e migrations do Alembic quando houver mudanças estruturais.
