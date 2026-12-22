@@ -52,12 +52,13 @@ Para aplicar migrations previamente revisadas na branch de desenvolvimento, exec
 
 ## Produção no Render
 
-O backend utiliza um Web Service Python do Render, com o diretório raiz do serviço em `backend/`, o banco PostgreSQL existente na branch `production` do Neon e as configurações privadas do serviço. O GitHub contém somente o código e as configurações sem credenciais.
+O backend utiliza o Web Service Python `gym-app-api` do Render, com o diretório raiz do serviço em `backend/`, o banco PostgreSQL existente na branch `production` do Neon e as configurações privadas do serviço. A URL base da API é `https://gym-app-api-h28c.onrender.com/api/v1/`. Consulte a [saúde do serviço](https://gym-app-api-h28c.onrender.com/api/v1/health). O GitHub contém somente o código e as configurações sem credenciais.
 
 | Configuração do serviço | Valor |
 | --- | --- |
 | Branch do GitHub | `main` |
 | Plano inicial | Free |
+| Região | Virginia |
 | Comando de build | `uv sync --locked --no-dev` |
 | Comando de início | `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
 | Verificação de saúde | `/api/v1/health` |
