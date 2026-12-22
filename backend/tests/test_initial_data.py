@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.auth.schemas import RegisterRequest
 from app.auth.service import register_user
-from app.exercises.initial_catalog import INITIAL_CATALOG
+from app.exercises.initial_catalog import INITIAL_CATALOG, INITIAL_IMAGE_BASE_URL
 from app.exercises.models import EquipmentType, Exercise, ExerciseCategory, MuscleGroup
 from app.seed_initial_data import SeedResult, seed_initial_data
 from app.workouts.initial_plans import INITIAL_PLANS
@@ -46,6 +46,11 @@ def test_initial_data_preserves_existing_records_and_can_be_repeated(auth_client
     assert len(list(db.scalars(select(MuscleGroup)))) == 14
     catalog = list(db.scalars(select(Exercise)))
     assert len(catalog) == 87
+    assert all(
+        item.id == exercise.id
+        or item.image_url == f"{INITIAL_IMAGE_BASE_URL}{item.id}.webp"
+        for item in catalog
+    )
     assert sum(item.category == ExerciseCategory.CARDIO for item in catalog) == 6
     assert {item.name for item in catalog} == {
         name for entries in INITIAL_CATALOG.values() for name, *_ in entries

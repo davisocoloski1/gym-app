@@ -5,7 +5,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db.session import get_engine
-from app.exercises.initial_catalog import INITIAL_CATALOG
+from app.exercises.initial_catalog import INITIAL_CATALOG, INITIAL_IMAGE_BASE_URL
 from app.exercises.models import Exercise, ExerciseCategory, MuscleGroup
 from app.exercises.schemas import ExerciseWrite
 from app.workouts.initial_plans import (
@@ -78,6 +78,7 @@ def seed_initial_data(db: Session) -> SeedResult:
                     secondary_muscle_group_ids=[group.id for group in secondary],
                     equipment_type=equipment_type,
                     equipment=equipment,
+                    image_url=f"{INITIAL_IMAGE_BASE_URL}{record_id}.webp",
                     category=(
                         ExerciseCategory.CARDIO
                         if group_name == "Cardio"
@@ -90,6 +91,7 @@ def seed_initial_data(db: Session) -> SeedResult:
                     category=data.category,
                     equipment_type=data.equipment_type,
                     equipment=data.equipment,
+                    image_url=str(data.image_url),
                     primary_muscle_group=primary,
                     secondary_muscle_groups=secondary,
                 )

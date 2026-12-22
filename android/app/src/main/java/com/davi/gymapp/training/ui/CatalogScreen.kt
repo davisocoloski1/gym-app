@@ -4,9 +4,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -181,14 +184,17 @@ fun CatalogScreen(
         } else {
             items(state.exercises.filter { forcedCategory == null || it.category == forcedCategory }, key = { it.id }) { exercise ->
                 OutlinedCard(Modifier.fillMaxWidth().clickable { detail = exercise }) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(exercise.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "${exercise.primary.name} · ${exercise.category.label()} · ${exercise.equipmentType.label()}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (!exercise.active) Text("Inativo", color = MaterialTheme.colorScheme.error)
-                        if (onChoose != null && exercise.active) TextButton(onClick = { onChoose(exercise) }) { Text("Selecionar") }
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ExerciseIllustration(exercise, Modifier.size(width = 100.dp, height = 56.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(exercise.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${exercise.primary.name} · ${exercise.category.label()} · ${exercise.equipmentType.label()}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (!exercise.active) Text("Inativo", color = MaterialTheme.colorScheme.error)
+                            if (onChoose != null && exercise.active) TextButton(onClick = { onChoose(exercise) }) { Text("Selecionar") }
+                        }
                     }
                 }
             }
@@ -214,6 +220,15 @@ fun CatalogScreen(
             title = { Text(exercise.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExerciseIllustration(exercise, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    if (exercise.imageUrl?.startsWith(IMAGE_BASE_URL) == true) {
+                        Text("Vermelho: grupo principal · Laranja: secundários", style = MaterialTheme.typography.bodySmall)
+                        Text("Mapas: GV79 e ELABBASSI Hicham (MIT). Poses: Everkinetic / Greg Priday (CC BY-SA 4.0).", style = MaterialTheme.typography.bodySmall)
+                        val uriHandler = LocalUriHandler.current
+                        TextButton(onClick = {
+                            uriHandler.openUri("https://github.com/davisocoloski1/gym-app/blob/main/docs/EXERCISE_IMAGES.md")
+                        }) { Text("Créditos e licenças das ilustrações") }
+                    }
                     Text("Categoria: ${exercise.category.label()}")
                     Text("Grupo principal: ${exercise.primary.name}")
                     if (exercise.secondary.isNotEmpty()) Text("Grupos secundários: ${exercise.secondary.joinToString { it.name }}")

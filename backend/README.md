@@ -103,7 +103,7 @@ uv run python -m app.seed_initial_data
 
 O comando insere os 14 grupos musculares, 87 exercícios (81 de musculação e seis de cardio) e cinco fichas padrão com 13 treinos, conforme os dados de `app/exercises/initial_catalog.py` e `app/workouts/initial_plans.py`. A inclusão é transacional e idempotente. Os registros existentes são preservados, inclusive os editados ou arquivados após a execução. A seed também preserva as fichas pessoais e as contas existentes.
 
-O primeiro exercício de cada ficha possui quatro séries e os demais possuem três. As repetições e os descansos utilizam os padrões de 8 a 12 repetições, 60 segundos entre séries e 120 segundos entre exercícios. O último treino de cada ficha possui cardio final na esteira, com metas de 20 minutos e 2 km. A composição, os equipamentos e as classificações poderão ser revistos após o uso inicial. As ilustrações licenciadas serão adicionadas posteriormente.
+O primeiro exercício de cada ficha possui quatro séries e os demais possuem três. As repetições e os descansos utilizam os padrões de 8 a 12 repetições, 60 segundos entre séries e 120 segundos entre exercícios. O último treino de cada ficha possui cardio final na esteira, com metas de 20 minutos e 2 km. A composição, os equipamentos e as classificações poderão ser revistos após o uso inicial. Os 87 exercícios possuem referências às [ilustrações licenciadas](../docs/EXERCISE_IMAGES.md) incluídas no aplicativo Android.
 
 A criação da conta administrativa é feita expressamente pela seed `app.users.seed_admin` descrita acima, com as credenciais do administrador do ambiente de destino. O conteúdo compartilhado pode ser inicializado antes da criação dessa conta.
 

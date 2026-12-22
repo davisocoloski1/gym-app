@@ -1,5 +1,10 @@
 from app.exercises.models import EquipmentType
 
+INITIAL_IMAGE_BASE_URL = (
+    "https://raw.githubusercontent.com/davisocoloski1/gym-app/main/"
+    "android/app/src/main/assets/exercise_images/"
+)
+
 # Each entry contains the name, equipment type, equipment and secondary groups.
 type CatalogEntry = tuple[str, EquipmentType, str | None, tuple[str, ...]]
 

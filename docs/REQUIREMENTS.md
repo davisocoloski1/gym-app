@@ -206,13 +206,12 @@ Os registros corporais utilizam peso em quilogramas e altura em centímetros, co
 - Exigência de justificativa para exercícios não realizados em um treino parcialmente concluído (por exemplo, falta de tempo ou mal-estar).
 - Revisão do conteúdo inicial do catálogo de exercícios e das fichas padrão após os testes de uso.
 - Versionamento das fichas e do seu planejamento para eventual gerenciamento de alterações concorrentes entre dispositivos.
-- Seleção e disponibilização de ilustrações anatômicas existentes na internet.
+- Complementar e refinar as ilustrações anatômicas após o uso inicial, especialmente os exercícios que ainda possuem apenas o mapa muscular.
 - Integração de envio de e-mails via SMTP, recuperação de senha por e-mail e eventual verificação de endereço de e-mail.
 - Novas funcionalidades que o usuário identificar posteriormente.
 
 ### Detalhes a definir
 
 - Reavaliação dos limites iniciais de requisições de autenticação conforme o uso e detalhes do fluxo de recuperação de senha quando a integração SMTP for implementada.
-- Definição das fontes de imagens e sua disponibilização definitiva quando o conteúdo inicial do catálogo for adicionado.
 - Ajustes dos critérios de validação e do nível de detalhe do modelo conforme testes adicionais com fotografias capturadas pelo aplicativo Android.
 - Política de privacidade e termos de uso antes da disponibilização do aplicativo a outros usuários.
