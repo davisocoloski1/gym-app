@@ -27,13 +27,14 @@ Este arquivo registra o estado atual de implementação. As regras de negócio, 
 
 ## Funcionalidades pendentes
 
-- **Ponto de retomada:** Fase 3 — Disponibilização, incluindo configuração da URL HTTPS definitiva no Android, revisão de segurança e privacidade, testes em aparelho físico e APK de distribuição.
+- **Ponto de retomada:** Fase 3 — Disponibilização. Próximo bloco de três etapas: configuração da URL HTTPS definitiva no Android, revisão de segurança e privacidade e definição das metas de cardio das fichas padrão.
 - Revisão das fichas padrão e da classificação dos exercícios após o uso inicial, definição de metas de cardio e seleção das imagens anatômicas licenciadas. O conteúdo inicial já está disponível no banco de produção.
 - Funcionalidades e definições adiadas no [backlog de requisitos](REQUIREMENTS.md#5-backlog-e-decisões-em-aberto), incluindo SMTP e recuperação de senha.
 
 ## Decisões técnicas e pontos de retomada
 
 - A fase de disponibilização utiliza o repositório GitHub `davisocoloski1/gym-app` (branch `main`, formato SHA-256), o Web Service Python no plano gratuito do Render e a branch `production` do Neon. A configuração privada de produção fica em `backend/.env.production`, ignorada pelo Git, com segredo JWT exclusivo. Os segredos do serviço são configurados nas variáveis de ambiente do Render. As instruções de implantação estão no [README do backend](../backend/README.md#produção-no-render).
+- O usuário confirmou os limites atuais da análise fotográfica: 50 chamadas por conta e 200 chamadas globais por ambiente em janela móvel de 24 horas. O limite global permanece configurável por `OPENAI_GLOBAL_DAILY_LIMIT`. A revisão técnica de segurança e privacidade deverá respeitar esses limites aprovados.
 - O conteúdo inicial agrupa os 13 modelos de musculação nas fichas ABCD — Musculação, Pernas e abdômen, Push, Pull e Legs, Upper e Lower e Full Body. A organização, a seleção e a ordem dos exercícios, os equipamentos e os grupos musculares secundários são iniciais e poderão ser alterados após os testes do usuário. O modelo de treino exclusivo de cardio foi adiado por decisão do usuário.
 - Preservar três séries por exercício, com quatro séries no primeiro exercício do primeiro treino de cada ficha, e os padrões já aprovados de 8 a 12 repetições e descansos de 60 e 120 segundos. A atividade de cardio final foi associada à esteira no último treino de cada ficha. As metas de duração e distância permanecem indefinidas, impedindo a execução até serem configuradas conforme a regra de negócio existente.
 - A [arquitetura de autenticação Android](ARCHITECTURE.md#autenticação-no-android) registra as decisões aprovadas e o tratamento de perdas de resposta durante a renovação de tokens rotativos. O módulo de autenticação está em `android/app/src/main/java/com/davi/gymapp/auth/`.
@@ -48,7 +49,7 @@ Este arquivo registra o estado atual de implementação. As regras de negócio, 
 - Android Lint apresentou seis avisos de atualização de dependências e nenhum erro na etapa 2. Na primeira rodada da etapa 3, houve três avisos adicionais de interface e recursos, corrigidos posteriormente. O Lint final e a rodada instrumentada ampliada da etapa 3 foram dispensados pelo usuário. O último servidor temporário da etapa 3 foi afetado por `PendingRollbackError` e encerrado.
 - Na compilação das etapas 8 e 9, houve um aviso de depreciação do `TabRow` do Material 3, sem erros de compilação.
 - O APK de desenvolvimento depende do backend local em execução. A propriedade Gradle `GYM_RELEASE_API_URL` ainda precisa receber o endereço HTTPS definitivo do Render na build de distribuição.
-- O plano gratuito do Render suspende o serviço após inatividade, podendo aumentar a latência da próxima requisição. A revisão dos limites, do tratamento de proxy e da privacidade em produção permanece pendente.
+- O plano gratuito do Render suspende o serviço após inatividade, podendo aumentar a latência da próxima requisição. A verificação técnica da aplicação dos limites aprovados, do tratamento de proxy e da privacidade em produção permanece pendente.
 - Na verificação geral do Ruff durante a disponibilização, o servidor auxiliar preexistente `backend/tests/android_auth_server.py` apresentou seis apontamentos de lint e formatação. O código de aplicação e os arquivos novos da seed passaram nas verificações.
 - A build debug atual usa a URL padrão do emulador. Uma build para teste em celular pela rede Wi-Fi pode ser gerada com a URL local correspondente, conforme o README Android.
 - A conexão HTTP local exige permissão de rede local no Android 17, tratada na build de desenvolvimento. A prioridade e a entrega exata de notificações dependem do sistema operacional e das permissões, conforme a arquitetura.
@@ -73,5 +74,10 @@ O [APK de desenvolvimento](../android/app/build/outputs/apk/debug/app-debug.apk)
 
 ## Próximas etapas recomendadas
 
-1. Configurar a URL HTTPS de produção no Android. Revisar segurança e privacidade para prosseguir com a [Fase 3 — Disponibilização](IMPLEMENTATION_PLAN.md#fase-3--disponibilização).
-2. Rever o conteúdo inicial quando o usuário testar as fichas, definir as metas de cardio e selecionar as imagens licenciadas. Preparar a distribuição, gerar o APK com o endereço definitivo e registrar as limitações remanescentes dos testes em aparelho físico. A etapa 10 do Android está encerrada por decisão do usuário.
+Próximo bloco a ser alinhado e executado na [Fase 3 — Disponibilização](IMPLEMENTATION_PLAN.md#fase-3--disponibilização):
+
+1. Configurar a URL definitiva `https://gym-app-api-h28c.onrender.com/api/v1/` na configuração de produção do Android e verificar a integração com o backend publicado, respeitando o isolamento dos ambientes.
+2. Revisar segurança e privacidade em produção, incluindo autenticação, autorização, tratamento de proxy, proteção de segredos, aplicação dos limites de IA já aprovados e avisos sobre o processamento e a retenção de fotografias. Apresentar os avisos de privacidade ao usuário para aprovação. A política de privacidade e os termos de uso deverão ser definidos antes da disponibilização a outros usuários, conforme os requisitos.
+3. Definir com o usuário as metas de duração e distância do cardio final (esteira) no último treino de cada uma das cinco fichas padrão. Os valores ainda aguardam decisão. Após a definição, atualizar e verificar as fichas respeitando as regras existentes de planejamento e preservação de dados.
+
+Etapas posteriores: selecionar as imagens anatômicas licenciadas, rever o conteúdo após os testes de uso, gerar e assinar o APK de distribuição com o endereço definitivo e testar em aparelho físico. A etapa 10 do Android permanece encerrada por decisão do usuário.
