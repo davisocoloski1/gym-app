@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -53,6 +54,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.davi.gymapp.R
 import com.davi.gymapp.execution.data.PhotoFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -117,7 +119,7 @@ fun ProofCamera(
                     TextButton(onClick = { discard(); onDismiss() }, enabled = !taking && !saving) { Text("Fechar") }
                 }
                 Text(instruction, style = MaterialTheme.typography.bodyMedium)
-                Text("A fotografia será usada para validação por IA e descartada após o processamento.", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.photo_privacy_notice), style = MaterialTheme.typography.bodySmall)
                 (error ?: saveError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 val photo = bitmap
                 if (photo != null) {

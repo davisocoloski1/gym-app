@@ -8,7 +8,12 @@ from app.db.session import get_engine
 from app.exercises.initial_catalog import INITIAL_CATALOG
 from app.exercises.models import Exercise, ExerciseCategory, MuscleGroup
 from app.exercises.schemas import ExerciseWrite
-from app.workouts.initial_plans import INITIAL_CARDIO_EXERCISE, INITIAL_PLANS
+from app.workouts.initial_plans import (
+    INITIAL_CARDIO_DISTANCE_METERS,
+    INITIAL_CARDIO_DURATION_SECONDS,
+    INITIAL_CARDIO_EXERCISE,
+    INITIAL_PLANS,
+)
 from app.workouts.models import WorkoutPlan
 from app.workouts.schemas import CardioWrite, PlannedExerciseWrite, WorkoutWrite
 from app.workouts.service import update_workouts
@@ -112,7 +117,11 @@ def seed_initial_data(db: Session) -> SeedResult:
                     for position, exercise_name in enumerate(exercise_names)
                 ],
                 cardio=(
-                    CardioWrite(exercise_id=exercises[INITIAL_CARDIO_EXERCISE].id)
+                    CardioWrite(
+                        exercise_id=exercises[INITIAL_CARDIO_EXERCISE].id,
+                        duration_seconds=INITIAL_CARDIO_DURATION_SECONDS,
+                        distance_meters=INITIAL_CARDIO_DISTANCE_METERS,
+                    )
                     if workout_position == len(definitions) - 1
                     else None
                 ),

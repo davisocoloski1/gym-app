@@ -29,7 +29,7 @@ Para usar uma URL diferente no desenvolvimento, incluindo um aparelho físico co
 ./gradlew.bat :app:assembleDebug -PGYM_DEBUG_API_URL=http://127.0.0.1:8000/api/v1/
 ```
 
-Quando a hospedagem HTTPS no Render estiver configurada, informe a URL real por `GYM_RELEASE_API_URL` na build de produção. A configuração de segurança de rede bloqueia tráfego HTTP sem TLS nessa build. O valor provisório de release usa um domínio reservado, aguardando a hospedagem definitiva.
+A build de produção usa por padrão `https://gym-app-api-h28c.onrender.com/api/v1/`, endereço publicado no Render. `GYM_RELEASE_API_URL` permite substituir esse endereço por outro HTTPS. A configuração de segurança de rede bloqueia tráfego HTTP sem TLS nessa build. A URL padrão de desenvolvimento continua apontando para o backend local.
 
 Para executar o teste do cliente Retrofit contra o FastAPI local já em execução:
 

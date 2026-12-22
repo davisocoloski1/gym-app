@@ -1,7 +1,9 @@
 from datetime import timedelta
 from hashlib import sha256
 from hmac import new
+from ipaddress import ip_address
 from math import ceil
+from os import getenv
 
 from fastapi import HTTPException, Request
 from sqlalchemy import case
@@ -15,6 +17,23 @@ from app.core.config import get_auth_settings
 WINDOW = timedelta(minutes=1)
 
 
+def client_address(request: Request) -> str:
+    if getenv("RENDER") != "true":
+        return request.client.host if request.client else "unknown"
+
+    # Public ingress on Render goes through Cloudflare. Render appends to XFF,
+    # so its leftmost value can be supplied by the caller. The service is the
+    # only one in its workspace and has no private-network API consumers.
+    addresses = request.headers.getlist("cf-connecting-ip")
+    if len(addresses) == 1 and "%" not in addresses[0]:
+        try:
+            return str(ip_address(addresses[0]))
+        except ValueError:
+            pass
+    # Fail closed into a shared bucket if the edge address is unavailable.
+    return "render-unknown"
+
+
 def enforce_limit(
     db: Session,
     request: Request,
@@ -24,7 +43,7 @@ def enforce_limit(
 ) -> None:
     now = utc_now()
     secret = get_auth_settings().auth_jwt_secret.get_secret_value().encode()
-    client = request.client.host if request.client else "unknown"
+    client = client_address(request)
     limits = [(f"{operation}:ip:{client}", limit)]
     if email is not None:
         limits.append((f"{operation}:email:{email}", 5))

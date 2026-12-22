@@ -62,7 +62,7 @@ def test_initial_data_preserves_existing_records_and_can_be_repeated(auth_client
     for template in templates:
         definitions = INITIAL_PLANS[template.name]
         assert not template.is_active
-        assert not template.is_complete
+        assert template.is_complete
         assert len(template.workouts) == len(definitions)
         for workout, (name, exercise_names) in zip(
             template.workouts, definitions, strict=True
@@ -80,8 +80,8 @@ def test_initial_data_preserves_existing_records_and_can_be_repeated(auth_client
                 assert (item.min_reps, item.max_reps) == (8, 12)
             if workout.position == len(definitions) - 1:
                 assert workout.cardio_exercise.name == "Esteira"
-                assert workout.cardio_duration_seconds is None
-                assert workout.cardio_distance_meters is None
+                assert workout.cardio_duration_seconds == 1200
+                assert workout.cardio_distance_meters == 2000
             else:
                 assert workout.cardio_exercise is None
 
@@ -98,7 +98,7 @@ def test_initial_data_preserves_existing_records_and_can_be_repeated(auth_client
     )
     assert response.status_code == 201
     assert response.json()["is_template"] is False
-    assert response.json()["is_complete"] is False
+    assert response.json()["is_complete"] is True
 
     # Simulate later edits to shared records and repeat the seed.
     renamed = next(item for item in catalog if item.name == "Supino reto com barra")

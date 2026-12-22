@@ -134,6 +134,9 @@ fun AuthScreen(
                 if (state.registrationCompleted) {
                     Text(stringResource(R.string.auth_registration_completed), style = MaterialTheme.typography.bodyMedium)
                 }
+                if (state.registering) {
+                    Text(stringResource(R.string.photo_privacy_notice), style = MaterialTheme.typography.bodySmall)
+                }
                 val error = state.error ?: sessionIssue?.messageResource()
                 if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
                 if (!permissionGranted) {

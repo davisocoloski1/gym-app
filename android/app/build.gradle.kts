@@ -16,7 +16,7 @@ val debugApiUrl =
 val releaseApiUrl =
     providers
         .gradleProperty("GYM_RELEASE_API_URL")
-        .orElse("https://gym-app.invalid/api/v1/")
+        .orElse("https://gym-app-api-h28c.onrender.com/api/v1/")
 
 fun apiUrlLiteral(
     value: String,

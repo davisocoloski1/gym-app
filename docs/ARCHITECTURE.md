@@ -4,7 +4,7 @@
 
 O projeto utiliza um monorepositório com um aplicativo Android nativo e um backend monolítico modular em Python. O backend fornece uma API REST versionada, implementa a autenticação, valida as regras de negócio e é responsável pela persistência definitiva no PostgreSQL hospedado no Neon.
 
-O desenho aprovado prevê persistência local para a ficha ativa e para executar e registrar sessões de treino mesmo sem conexão. O backend integra a API da OpenAI para validação fotográfica. A hospedagem futura do backend será no Render. O [PROGRESS.md](PROGRESS.md) distingue os componentes já implementados daqueles previstos nesta arquitetura.
+O desenho aprovado prevê persistência local para a ficha ativa e para executar e registrar sessões de treino mesmo sem conexão. O backend integra a API da OpenAI para validação fotográfica e está hospedado no Render. O [PROGRESS.md](PROGRESS.md) distingue os componentes já implementados daqueles previstos nesta arquitetura.
 
 ```mermaid
 flowchart TD
@@ -44,7 +44,7 @@ flowchart TD
 | Autenticação | Implementação própria no backend |
 | Análise de imagens | API da OpenAI, GPT-6 Luna (`gpt-6-luna`), configurável |
 | Testes | Pytest no backend e JUnit no Android |
-| Hospedagem futura | Render |
+| Hospedagem | Render |
 
 ## 3. Organização do projeto
 
@@ -105,7 +105,7 @@ As telas seguem MVVM e fluxo unidirecional de dados por ViewModel, StateFlow e R
 | Histórico | Sessões anteriores e evolução. |
 | Perfil | Conta, medidas corporais, configurações e funcionalidades administrativas conforme o perfil. |
 
-A integração inicial utiliza `GET /api/v1/health` para verificar a conexão, com estados de consulta, disponibilidade e falha recuperável. A URL padrão de desenvolvimento no emulador é `http://10.0.2.2:8000/api/v1/`, configurável por `GYM_DEBUG_API_URL` no Gradle. `GYM_RELEASE_API_URL` configura a URL HTTPS do ambiente de produção, com endpoint definitivo definido na hospedagem. O tráfego HTTP sem TLS é restrito à build de desenvolvimento, e as credenciais permanecem nos ambientes correspondentes. O backend será executado localmente durante a implementação Android.
+A integração utiliza `GET /api/v1/health` para verificar a conexão, com estados de consulta, disponibilidade e falha recuperável. A URL padrão de desenvolvimento no emulador é `http://10.0.2.2:8000/api/v1/`, configurável por `GYM_DEBUG_API_URL` no Gradle. A URL padrão de produção é `https://gym-app-api-h28c.onrender.com/api/v1/`, configurável por `GYM_RELEASE_API_URL`. O tráfego HTTP sem TLS é restrito à build de desenvolvimento, e as credenciais permanecem nos ambientes correspondentes.
 
 O SDK alvo é Android 17 (API 37), com compilação contra a plataforma estável 37.2. Para o acesso HTTP ao backend local no Android 17, a build de desenvolvimento declara e solicita a permissão de rede local e apresenta o estado correspondente se a autorização for recusada. As regras de extração de dados excluem os arquivos, bancos locais e preferências de transferências e backups automáticos, em preparação para a persistência privada das contas e sessões.
 
@@ -179,6 +179,8 @@ As operações protegidas recebem o access token no cabeçalho `Authorization: B
 - O logout exige comunicação com o backend e remove as credenciais locais após sua confirmação ou a constatação de sessão inválida. O perfil apresenta nome, e-mail, identificação administrativa e ação de saída. A navegação é reinicializada em cada nova sessão. A persistência Room e a sincronização deverão manter os registros de treino vinculados à conta proprietária, incluindo os pendentes após logout, expiração, revogação ou troca de conta.
 
 O controle de tentativas é persistido em `auth_rate_limits` com identificadores protegidos por HMAC, evitando registrar o IP ou e-mail diretamente nessa tabela. As respostas de limite excedido usam HTTP 429 com `Retry-After`.
+
+No Render, o limite por IP utiliza `CF-Connecting-IP` para requisições da entrada pública protegida pelo Cloudflare. O cabeçalho `X-Forwarded-For` pode incorporar valores fornecidos pelo cliente e não é utilizado diretamente para esse controle. Quando o IP de entrada não é válido ou está ausente, as tentativas compartilham uma chave de limite. O serviço é único no workspace e não possui consumidores pela rede privada. A inclusão de consumidores privados exige revisar a fronteira de confiança, pois chamadas privadas podem definir o cabeçalho diretamente. Em desenvolvimento, o controle utiliza o endereço da conexão. Referência: [proxy público e privado no Render](https://render.com/articles/host-pocketbase-on-render).
 
 O perfil de acesso é persistido em `users.role` (`user` ou `admin`) e retornado na consulta do usuário autenticado. A autorização administrativa verifica o valor atual no banco. A seed é executada por `python -m app.users.seed_admin` utilizando as variáveis `ADMIN_NAME`, `ADMIN_EMAIL` e `ADMIN_PASSWORD`. É idempotente para um administrador existente e rejeita a atribuição automática de privilégios a uma conta comum com o mesmo e-mail.
 
@@ -389,6 +391,8 @@ No aplicativo, a câmera salva uma prévia privada, aplica orientação e redime
 
 A política de retenção do provedor de IA é independente da limpeza dos arquivos pelo nosso aplicativo. A meta inicial de latência online é de até cinco segundos em condições favoráveis. A rodada de validação real inicial foi concluída e os resultados estão no [roteiro de implementação](IMPLEMENTATION_PLAN.md#etapa-8--validação-integrada). Antes de ampliar o uso para outros usuários, deverão ser revisados os controles de privacidade e consumo, de acordo com as condições do serviço.
 
+O cadastro e a câmera exibem o aviso de privacidade aprovado pelo usuário, informando a finalidade e o envio das fotografias à OpenAI, orientando a evitar pessoas e dados pessoais, explicando o descarte no Gym App e informando que o provedor pode reter dados por até 30 dias para monitoramento de abuso, com exceções. Consulte os [controles de dados da OpenAI](https://developers.openai.com/api/docs/guides/your-data). A política de privacidade e os termos de uso completos continuam previstos antes da disponibilização a outras pessoas.
+
 ## 10. Histórico de sessões e evolução corporal
 
 O histórico utiliza os dados existentes das sessões finalizadas. A listagem apresenta a data do treino, os nomes históricos da ficha e do treino, os instantes de início e término, os percentuais de conclusão, os dados do cardio final e os estados de validação e sincronização. Os exercícios, séries, cargas, repetições, aquecimento e comprovantes de cada sessão permanecem disponíveis na consulta individual. Os nomes são recuperados da cópia preservada do planejamento, inclusive após edição ou arquivamento da ficha.
@@ -454,7 +458,7 @@ O backend será executado localmente durante o desenvolvimento com Python 3.13 e
 
 Utilize `DATABASE_URL` para a conexão da aplicação e `DATABASE_URL_UNPOOLED` para o Alembic. As configurações locais ficam em `backend/.env` e as de integração em `backend/.env.test`, com valores reais ignorados pelo Git. O backend usa o arquivo de seu próprio ambiente, independente da configuração Neon existente na raiz.
 
-A hospedagem futura será no Render. A definição detalhada das configurações de produção, CI e deploy será discutida conforme a implementação avançar. As etapas de desenvolvimento estão em [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+A hospedagem de produção utiliza o Render, com credenciais próprias do ambiente e publicação pela branch `main`. Consulte os [procedimentos de produção](../backend/README.md#produção-no-render) e o [roteiro de implementação](IMPLEMENTATION_PLAN.md).
 
 ## 14. Referências técnicas
 

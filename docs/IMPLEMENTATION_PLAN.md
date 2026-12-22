@@ -249,6 +249,8 @@ Decisões aprovadas:
 
 **Resultado da preparação do conteúdo inicial:** seed executada em desenvolvimento e validada mediante testes automatizados e MCP do Neon. O resultado e as decisões pendentes estão registrados em [PROGRESS.md](PROGRESS.md). A execução da seed administrativa com credenciais reais integra a configuração do ambiente de produção.
 
+**Configuração de distribuição e conteúdo:** a URL HTTPS do Render foi definida como padrão de release do Android. O usuário aprovou o aviso de privacidade das fotos e as metas de cardio final de 20 minutos e 2 km em todos os cinco modelos. Os modelos existentes foram atualizados em desenvolvimento e produção preservando seus identificadores. A revisão de segurança incluiu o tratamento do IP de entrada pública do Render. Os resultados e a publicação são registrados em [PROGRESS.md](PROGRESS.md).
+
 ## Fluxo de trabalho
 
 - Cada etapa inclui código, testes e migrations do Alembic quando houver mudanças estruturais.

@@ -32,6 +32,7 @@
     <string name="auth_password">Senha</string>
     <string name="auth_confirm_password">Confirmar senha</string>
     <string name="auth_password_policy">Use pelo menos 12 caracteres, um número e um símbolo.</string>
+    <string name="photo_privacy_notice">As fotos de comprovação são enviadas à OpenAI para verificar a compatibilidade do exercício e do ambiente. Evite fotografar pessoas ou dados pessoais. O Gym App descarta as imagens após confirmar a análise e mantém apenas os registros e resultados. A OpenAI pode reter dados por até 30 dias para monitoramento de abuso, com exceções previstas em sua política.</string>
     <string name="auth_email_invalid">Informe um e-mail válido.</string>
     <string name="auth_password_invalid">Informe uma senha válida.</string>
     <string name="auth_name_invalid">Informe seu nome.</string>

@@ -63,7 +63,7 @@ O backend utiliza o Web Service Python `gym-app-api` do Render, com o diretório
 | Comando de início | `uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
 | Verificação de saúde | `/api/v1/health` |
 
-No ambiente do Render, configure `PYTHON_VERSION` (3.13.18), `UV_VERSION` (0.14.0), `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_JWT_SECRET` (exclusivo de produção), `OPENAI_API_KEY`, `OPENAI_VISION_MODEL` e `OPENAI_GLOBAL_DAILY_LIMIT`. Use HTTPS no endereço fornecido pelo Render. O plano gratuito pode suspender o serviço durante períodos de inatividade, com latência maior na próxima requisição.
+No ambiente do Render, configure `PYTHON_VERSION` (3.13.18), `UV_VERSION` (0.14.0), `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `AUTH_JWT_SECRET` (exclusivo de produção), `OPENAI_API_KEY`, `OPENAI_VISION_MODEL` e `OPENAI_GLOBAL_DAILY_LIMIT` (200). Use HTTPS no endereço fornecido pelo Render. O plano gratuito pode suspender o serviço durante períodos de inatividade, com latência maior na próxima requisição. O controle de tentativas de autenticação no Render utiliza o IP informado pelo cabeçalho `CF-Connecting-IP` da entrada pública; a premissa dessa configuração é que o serviço não tenha consumidores pela rede privada. Cabeçalhos ausentes ou inválidos compartilham uma chave de limite. Em desenvolvimento e testes, é utilizado o endereço da conexão.
 
 Para aplicar futuras migrations revisadas e repetir o seed de produção, use exclusivamente a configuração privada `backend/.env.production`, com os endereços verificados da branch `production`. Os comandos abaixo são executados em `backend/`. O arquivo fica fora do Git.
 
@@ -103,7 +103,7 @@ uv run python -m app.seed_initial_data
 
 O comando insere os 14 grupos musculares, 87 exercícios (81 de musculação e seis de cardio) e cinco fichas padrão com 13 treinos, conforme os dados de `app/exercises/initial_catalog.py` e `app/workouts/initial_plans.py`. A inclusão é transacional e idempotente. Os registros existentes são preservados, inclusive os editados ou arquivados após a execução. A seed também preserva as fichas pessoais e as contas existentes.
 
-O primeiro exercício de cada ficha possui quatro séries e os demais possuem três. As repetições e os descansos utilizam os padrões de 8 a 12 repetições, 60 segundos entre séries e 120 segundos entre exercícios. Há uma atividade de cardio final (esteira) no último treino de cada ficha, com metas de duração e distância a definir. As fichas permanecem incompletas até essas metas serem configuradas. A composição, os equipamentos e as classificações poderão ser revistos após o uso inicial. As ilustrações licenciadas serão adicionadas posteriormente.
+O primeiro exercício de cada ficha possui quatro séries e os demais possuem três. As repetições e os descansos utilizam os padrões de 8 a 12 repetições, 60 segundos entre séries e 120 segundos entre exercícios. O último treino de cada ficha possui cardio final na esteira, com metas de 20 minutos e 2 km. A composição, os equipamentos e as classificações poderão ser revistos após o uso inicial. As ilustrações licenciadas serão adicionadas posteriormente.
 
 A criação da conta administrativa é feita expressamente pela seed `app.users.seed_admin` descrita acima, com as credenciais do administrador do ambiente de destino. O conteúdo compartilhado pode ser inicializado antes da criação dessa conta.
 
