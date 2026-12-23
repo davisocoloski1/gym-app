@@ -60,3 +60,20 @@ class BodyMeasurementFilters(BaseModel):
 class LatestBodyMeasurements(BaseModel):
     weight: BodyMeasurementResponse | None
     height: BodyMeasurementResponse | None
+
+
+class MotivationalMessageWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: UUID
+    text: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class MotivationalMessages(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    messages: Annotated[list[MotivationalMessageWrite], Field(max_length=15)]
+
+    @model_validator(mode="after")
+    def unique_ids(self) -> "MotivationalMessages":
+        if len({message.id for message in self.messages}) != len(self.messages):
+            raise ValueError("Message IDs must be unique.")
+        return self

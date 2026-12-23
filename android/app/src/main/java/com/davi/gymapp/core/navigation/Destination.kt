@@ -35,6 +35,15 @@ data object AdminPlans : NavKey
 @Serializable
 data object Execution : NavKey
 
+@Serializable
+data object Settings : NavKey
+
+@Serializable
+data object ReminderSettings : NavKey
+
+@Serializable
+data object MotivationalMessages : NavKey
+
 data class Destination(
     val key: NavKey,
     @StringRes val label: Int,

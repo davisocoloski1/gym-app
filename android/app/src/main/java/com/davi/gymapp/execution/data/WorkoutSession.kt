@@ -150,8 +150,13 @@ data class WorkoutSession(
     val administratorAtStart: Boolean = false,
     val administrativeMode: Boolean = false,
     val administrativeActions: List<AdministrativeAction> = emptyList(),
+    val activeExerciseId: String? = null,
 ) {
     val workout get() = plan.workouts.first { it.id == workoutId }
+    val activeExercise get() = workout.exercises.sortedBy { it.position }.let { ordered ->
+        ordered.firstOrNull { it.id == activeExerciseId && !isExerciseComplete(it.id) }
+            ?: ordered.firstOrNull { !isExerciseComplete(it.id) }
+    }
     val completedExercises get() = workout.exercises.count { isExerciseComplete(it.id) }
     val requiredExercises get() = ((workout.exercises.size.toLong() * 3 + 3) / 4).toInt()
     val strengthComplete get() = requiredExercises > 0 && completedExercises >= requiredExercises

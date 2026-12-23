@@ -30,6 +30,27 @@ class WorkoutSessionTest {
     private val set = RecordedSet(10, "12.5")
 
     @Test
+    fun notificationFollowsActiveExerciseAndAvailableProofs() {
+        assertEquals("p0", session.notificationTarget().exerciseId)
+        val outOfOrder = session.copy(activeExerciseId = "p3", sets = mapOf("p3" to listOf(set)))
+        val next = outOfOrder.notificationTarget()
+        assertEquals("p3", next.exerciseId)
+        assertEquals("2", next.token)
+        val request = WorkoutNotificationRequest("account", "session", next.action, next.exerciseId, next.token, null)
+        assertTrue(request.matchesTarget(outOfOrder))
+        assertFalse(request.copy(accountId = "other").matchesTarget(outOfOrder))
+        val completed = outOfOrder.copy(sets = mapOf("p3" to List(3) { set }))
+        assertFalse(request.matchesTarget(completed))
+        assertEquals("p0", completed.notificationTarget().exerciseId)
+        val strengthDone = session.copy(sets = workout.exercises.associate { it.id to List(2) { set } })
+        assertEquals("cardio", strengthDone.notificationTarget().action)
+        val withCardio = strengthDone.copy(cardio = RecordedActivity(600, 1000))
+        assertEquals(ProofKind.Exercise, withCardio.notificationTarget().proofKind)
+        assertEquals("p0", withCardio.notificationTarget().exerciseId)
+        assertEquals("open", withCardio.copy(administrativeMode = true).notificationTarget().action)
+    }
+
+    @Test
     fun completionRequiresRoundedStrengthCardioAndActualProofs() {
         val three = session.copy(sets = mapOf("p0" to List(3) { set }, "p1" to List(2) { set }, "p2" to List(2) { set }, "p3" to listOf(set)))
         assertEquals(4, three.requiredExercises)

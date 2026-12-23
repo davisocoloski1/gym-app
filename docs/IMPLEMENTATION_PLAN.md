@@ -257,6 +257,25 @@ Decisões aprovadas:
 
 Roteiro definido após o primeiro uso do APK 0.1.0 em duas etapas. A etapa 1 abrange critérios de compatibilidade fotográfica entre fabricantes, modalidade de carga por série e conclusão compensada do cardio. A etapa 2 abrange a recuperação idempotente da renovação de sessão e a ampliação das permissões administrativas aprovadas, incluindo dispensa de provas e metas físicas. Ambas foram implementadas em desenvolvimento com migrations `0008` e `0009`. O código de versão da distribuição é `2` e sua identificação `1.1`. Consulte as decisões e resultados em [FIRST_USE_FEEDBACK.md](FIRST_USE_FEEDBACK.md) e os resultados de código, testes e migrations em [PROGRESS.md](PROGRESS.md).
 
+## Próxima atualização — notificações e configurações
+
+Escopo aprovado para a versão **1.2** (código Android 3), após a publicação da versão 1.1 e antes do segundo teste em aparelho físico. O usuário confirmou a entrega do lembrete às 03:00 no uso real e optou por personalizar as mensagens e aumentar a persistência. As decisões funcionais estão em [REQUIREMENTS.md](REQUIREMENTS.md#rf-05--descanso-e-cronômetros) e [RF-06](REQUIREMENTS.md#rf-06--ciclo-diário-e-motivação), com as decisões técnicas em [ARCHITECTURE.md](ARCHITECTURE.md#próxima-atualização--decisões-aprovadas) e o estado de implementação em [PROGRESS.md](PROGRESS.md).
+
+### Etapa 1 — Notificação interativa de treino em andamento
+
+- Implementar notificação silenciosa persistente desde o início da sessão até sua finalização ou cancelamento, com promoção Live Updates quando disponível e alternativa nos demais dispositivos.
+- Exibir estado do treino, exercício e próxima série, aquecimento, cardio, comprovações e finalização. Aplicar a seleção flexível de exercício ativo aprovada e preservar o estado após interrupções.
+- Exibir o cronômetro regressivo em tempo real e as ações Pausar/Retomar, Pular e Reiniciar, reutilizando os controles do aplicativo. Abrir os formulários de registro de série, aquecimento e cardio e a câmera da próxima comprovação diretamente pelas ações correspondentes. Tocar no conteúdo abre o treino.
+- Verificar início, retomada, execução fora de ordem, séries extras, correções, mudança de exercício, descanso ativo e pausado, término em segundo plano, interação pelos botões, recuperação offline, finalização, cancelamento e isolamento entre contas. Conferir a apresentação promovida e convencional em dispositivos compatíveis, considerando permissões e restrições de ordenação do sistema.
+
+### Etapa 2 — Configurações, persistência do lembrete e mensagens personalizadas
+
+- Criar tela Configurações no Perfil com temas claro, escuro e sistema, acesso ao lembrete de treino e às mensagens motivacionais, e logout com confirmação. Manter as medidas e demais ações do Perfil.
+- Criar a página de mensagens com título, descrição, contador, botão com margens laterais e lista com edição, exclusão e reordenação por alça de arraste. Limites de 15 mensagens por conta e 200 caracteres por mensagem.
+- Implementar armazenamento e autorização no backend, migration Alembic revisada e cache local por conta. Exigir conexão para adicionar, editar, excluir e reordenar. Preservar a sequência após alterações, seguir a próxima mensagem ainda não exibida após falhas de entrega e usar a lista padrão quando vazia. Alterações entram em vigor no próximo lembrete.
+- Tornar o lembrete das 03:00 ongoing e silencioso. Disponibilizar a ação explícita de dispensa após a finalização do treino do dia, incluindo a finalização offline. Manter a notificação até a dispensa manual, respeitando o comportamento do Android a partir da API 34.
+- Verificar navegação, temas persistidos, logout confirmado, limites, autorização, ordenação, persistência e recuperação de mensagens por conta, indisponibilidade de rede, rotação sem repetição decorrente de reorganização, lista vazia, lembretes offline e ação de dispensa antes e após a conclusão diária. Validar a migration em desenvolvimento e testes e preparar a distribuição somente após alinhar a publicação com o usuário.
+
 ## Fluxo de trabalho
 
 - Cada etapa inclui código, testes e migrations do Alembic quando houver mudanças estruturais.

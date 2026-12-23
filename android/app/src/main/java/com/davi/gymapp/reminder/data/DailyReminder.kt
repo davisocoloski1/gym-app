@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -16,6 +17,7 @@ import com.davi.gymapp.MainActivity
 import com.davi.gymapp.R
 import com.davi.gymapp.auth.data.AuthRepository
 import com.davi.gymapp.execution.data.trainingDate
+import com.davi.gymapp.execution.data.ExecutionRepository
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -50,8 +52,6 @@ private val messages = listOf(
     "Seu esforço de hoje faz parte da sua evolução. Vamos treinar?",
 )
 
-fun reminderMessage(day: LocalDate): String = messages[Math.floorMod(day.toEpochDay(), messages.size.toLong()).toInt()]
-
 data class ReminderSettings(
     val accountId: String? = null,
     val enabled: Boolean = true,
@@ -66,6 +66,8 @@ class DailyReminder @Inject constructor(
     @ApplicationContext private val context: Context,
     private val auth: AuthRepository,
     private val clock: Clock,
+    private val execution: ExecutionRepository,
+    private val messageRepository: MotivationalMessagesRepository,
 ) {
     private val preferences = context.getSharedPreferences("daily-reminder", Context.MODE_PRIVATE)
     private val alarms = requireNotNull(context.getSystemService(AlarmManager::class.java))
@@ -92,7 +94,7 @@ class DailyReminder @Inject constructor(
         }
     }
 
-    private fun reconcileLocked(owner: String?): ReminderSettings {
+    private suspend fun reconcileLocked(owner: String?): ReminderSettings {
         createChannel()
         val former = preferences.getString(OWNER, null)
         if (former != owner) {
@@ -115,10 +117,27 @@ class DailyReminder @Inject constructor(
         val due = scheduled?.let { it <= day } == true || preferences.getString(MISSED, null) == day
         val delivered = preferences.getStringSet("delivered-$owner", emptySet()).orEmpty()
         if (due && day !in delivered) {
-            if (state.notificationsAllowed && notify(LocalDate.parse(day))) {
+            val custom = messageRepository.cached(owner)
+            val ordered = custom.ifEmpty { messages.mapIndexed { index, text -> MotivationalMessage("default-$index", text) } }
+            val rotationKey = "rotation-$owner-${if (custom.isEmpty()) "default" else "custom"}"
+            val rotation = nextMessage(ordered, preferences.getStringSet(rotationKey, emptySet()).orEmpty())
+            val completed = execution.completedOn(owner, day)
+            if (state.notificationsAllowed && notify(owner, day, rotation.message.text, completed)) {
                 val recent = (delivered + day).sortedDescending().take(14).toSet()
-                preferences.edit().putStringSet("delivered-$owner", recent).remove(MISSED).commit()
+                preferences.edit().putStringSet("delivered-$owner", recent)
+                    .putStringSet(rotationKey, rotation.deliveredIds)
+                    .putString("posted-day-$owner", day)
+                    .putString("posted-text-$owner", rotation.message.text)
+                    .remove(MISSED).commit()
             } else preferences.edit().putString(MISSED, day).commit()
+        } else if (state.notificationsAllowed && preferences.getString("posted-day-$owner", null) == day &&
+            preferences.getString("dismissed-day-$owner", null) != day) {
+            val text = preferences.getString("posted-text-$owner", null)
+            val completed = execution.completedOn(owner, day)
+            val existing = notifications.activeNotifications.firstOrNull { it.id == NOTIFICATION_ID }
+            if (text != null && (existing == null || (existing.notification.actions?.isNotEmpty() == true) != completed)) {
+                notify(owner, day, text, completed)
+            }
         }
         val schedule = nextReminder(now, zone)
         preferences.edit().putString(SCHEDULED, schedule.day.toString()).commit()
@@ -163,26 +182,50 @@ class DailyReminder @Inject constructor(
         pending.cancel()
     }
 
-    private fun notify(day: LocalDate): Boolean {
+    suspend fun dismiss(account: String, day: String, explicit: Boolean) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (auth.localReminderOwner() != account || preferences.getString("posted-day-$account", null) != day) return@withLock
+            if (explicit && (trainingDate(clock.instant(), ZoneId.systemDefault()) != day || !execution.completedOn(account, day))) return@withLock
+            preferences.edit().putString("dismissed-day-$account", day).commit()
+            if (explicit) notifications.cancel(NOTIFICATION_ID)
+        }
+    }
+
+    private fun dismissIntent(owner: String, day: String, explicit: Boolean): PendingIntent {
+        val intent = Intent(context, DailyReminderReceiver::class.java).apply {
+            action = if (explicit) DISMISS_ACTION else DELETED_ACTION
+            data = Uri.parse("gymapp://daily-reminder/$owner/$day/$explicit")
+            putExtra("account", owner)
+            putExtra("day", day)
+        }
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun notify(owner: String, day: String, text: String, completed: Boolean): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val openHome = Intent(context, MainActivity::class.java).setAction(OPEN_HOME_ACTION).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val content = PendingIntent.getActivity(context, 0, openHome, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_workout)
             .setContentTitle("Hora de cuidar do seu treino")
-            .setContentText(reminderMessage(day))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(reminderMessage(day)))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(content)
             .setAutoCancel(false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setDeleteIntent(dismissIntent(owner, day, false))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .build()
-        return try { notifications.notify(NOTIFICATION_ID, notification); true }
+        if (completed) builder.addAction(0, "Dispensar", dismissIntent(owner, day, true))
+        return try { notifications.notify(NOTIFICATION_ID, builder.build()); true }
         catch (_: SecurityException) { false }
     }
 
     companion object {
         const val OPEN_HOME_ACTION = "com.davi.gymapp.OPEN_HOME_FROM_REMINDER"
+        const val DISMISS_ACTION = "com.davi.gymapp.DISMISS_REMINDER"
+        const val DELETED_ACTION = "com.davi.gymapp.REMINDER_DELETED"
         private const val ALARM_ACTION = "com.davi.gymapp.DAILY_REMINDER"
         private const val CHANNEL = "daily_workout_reminder"
         private const val NOTIFICATION_ID = 301
@@ -200,7 +243,13 @@ class DailyReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { reminder.reconcile() }
+            try {
+                if (intent.action == DailyReminder.DISMISS_ACTION || intent.action == DailyReminder.DELETED_ACTION) {
+                    val account = intent.getStringExtra("account") ?: return@launch
+                    val day = intent.getStringExtra("day") ?: return@launch
+                    reminder.dismiss(account, day, intent.action == DailyReminder.DISMISS_ACTION)
+                } else reminder.reconcile()
+            }
             catch (_: Exception) { android.util.Log.w("DailyReminder", "Unable to restore daily reminder") }
             finally { pending.finish() }
         }

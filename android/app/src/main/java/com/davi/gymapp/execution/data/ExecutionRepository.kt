@@ -67,6 +67,9 @@ class ExecutionRepository @Inject constructor(
         sessions.filter { it.finishedAt != null }.map { it.decode() }
     }
 
+    suspend fun completedOn(accountId: String, day: String): Boolean =
+        dao.locallyCompleted(accountId, day) || dao.remotelyCompleted(accountId, day)
+
     suspend fun cachedPlan(accountId: String): WorkoutPlan? = mutex.withLock { effectivePlan(accountId) }
 
     suspend fun refreshPlan(accountId: String): WorkoutPlan? {
@@ -139,7 +142,10 @@ class ExecutionRepository @Inject constructor(
             if (index !in recorded.indices) throw ExecutionFailure("Série indisponível.")
             recorded[index] = value
         }
-        val updated = session.copy(sets = session.sets + (exerciseId to recorded))
+        val updated = session.copy(
+            sets = session.sets + (exerciseId to recorded),
+            activeExerciseId = if (index == null) exerciseId else session.activeExerciseId,
+        )
         if (index != null) updated else {
             val betweenExercises = recorded.size >= (planned.sets ?: Int.MAX_VALUE)
             val kind = if (betweenExercises) RestKind.Exercises else RestKind.Sets
@@ -154,7 +160,10 @@ class ExecutionRepository @Inject constructor(
         val sets = session.sets[exerciseId].orEmpty().toMutableList()
         if (index !in sets.indices) throw ExecutionFailure("Série indisponível.")
         sets.removeAt(index)
-        session.copy(sets = session.sets + (exerciseId to sets))
+        val updated = session.copy(sets = session.sets + (exerciseId to sets))
+        if (session.isExerciseComplete(exerciseId) && !updated.isExerciseComplete(exerciseId)) {
+            updated.copy(activeExerciseId = exerciseId)
+        } else updated
     }
 
     suspend fun recordActivity(accountId: String, warmup: Boolean, value: RecordedActivity?) = change(accountId) { session ->
@@ -204,6 +213,27 @@ class ExecutionRepository @Inject constructor(
     }
 
     suspend fun skipRest(accountId: String) = change(accountId) { it.copy(rest = null) }
+
+    suspend fun notificationRestAction(accountId: String, sessionId: String, timerId: String, action: String) = mutex.withLock {
+        if (auth.localReminderOwner() != accountId) return@withLock
+        val session = dao.inProgress(accountId)?.decode() ?: return@withLock
+        val rest = session.rest ?: return@withLock
+        if (session.id != sessionId || rest.id != timerId || rest.finished) return@withLock
+        val now = clock.millis()
+        if (rest.remainingAt(now) == 0L) {
+            saveChanged(session, session.copy(rest = rest.copy(deadlineMillis = null, remainingMillis = 0)))
+            alarms.vibrate()
+            return@withLock
+        }
+        val updated = when (action) {
+            "pause" -> if (rest.deadlineMillis != null) rest.pause(now) else return@withLock
+            "resume" -> if (rest.deadlineMillis == null) rest.resume(now) else return@withLock
+            "skip" -> null
+            "restart" -> RestTimer.start(rest.kind, rest.durationSeconds, now)
+            else -> return@withLock
+        }
+        saveChanged(session, session.copy(rest = updated))
+    }
 
     suspend fun pauseOnAccountChange(accountId: String) = mutex.withLock {
         val session = dao.inProgress(accountId)?.decode() ?: return@withLock
@@ -350,6 +380,7 @@ class ExecutionRepository @Inject constructor(
     }
 
     suspend fun expireRest(accountId: String, sessionId: String, timerId: String) = mutex.withLock {
+        if (auth.localReminderOwner() != accountId) return@withLock
         val session = dao.inProgress(accountId)?.decode() ?: return@withLock
         val rest = session.rest ?: return@withLock
         if (session.id != sessionId || rest.id != timerId || rest.deadlineMillis == null) return@withLock
@@ -362,7 +393,12 @@ class ExecutionRepository @Inject constructor(
     }
 
     suspend fun restoreAlarms() = mutex.withLock {
+        val owner = auth.localReminderOwner()
         dao.allInProgress().map { it.decode() }.forEach { session ->
+            if (session.accountId != owner) {
+                if (session.rest?.deadlineMillis != null) saveChanged(session, session.copy(rest = session.rest.pause(clock.millis())))
+                return@forEach
+            }
             val rest = session.rest
             if (rest?.deadlineMillis != null && rest.remainingAt(clock.millis()) == 0L) {
                 saveChanged(session, session.copy(rest = rest.copy(deadlineMillis = null, remainingMillis = 0)))

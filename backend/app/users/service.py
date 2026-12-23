@@ -1,18 +1,50 @@
 from datetime import timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth.security import utc_now
-from app.users.models import BodyMeasurement, User
+from app.users.models import BodyMeasurement, MotivationalMessage, User
 from app.users.schemas import (
     BodyMeasurementFilters,
     BodyMeasurementResponse,
     BodyMeasurementWrite,
     LatestBodyMeasurements,
+    MotivationalMessages,
+    MotivationalMessageWrite,
 )
+
+
+def list_messages(db: Session, user: User) -> MotivationalMessages:
+    items = db.scalars(
+        select(MotivationalMessage)
+        .where(MotivationalMessage.user_id == user.id)
+        .order_by(MotivationalMessage.position)
+    ).all()
+    return MotivationalMessages(
+        messages=[
+            MotivationalMessageWrite(id=item.id, text=item.text) for item in items
+        ]
+    )
+
+
+def replace_messages(
+    db: Session, user: User, data: MotivationalMessages
+) -> MotivationalMessages:
+    user_id = user.id
+    # Lock the account so concurrent replacements cannot interleave.
+    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    db.execute(
+        delete(MotivationalMessage).where(MotivationalMessage.user_id == user_id)
+    )
+    db.add_all(
+        MotivationalMessage(user_id=user_id, id=item.id, text=item.text, position=index)
+        for index, item in enumerate(data.messages)
+    )
+    db.commit()
+    return data
 
 
 def save_measurement(

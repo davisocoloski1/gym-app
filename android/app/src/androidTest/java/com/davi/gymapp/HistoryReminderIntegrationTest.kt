@@ -17,6 +17,8 @@ import com.davi.gymapp.auth.data.StoredSession
 import com.davi.gymapp.core.network.GymApi
 import com.davi.gymapp.execution.data.ExecutionDatabase
 import com.davi.gymapp.execution.data.ExecutionRepository
+import com.davi.gymapp.execution.data.CompletedDayEntity
+import com.davi.gymapp.execution.data.trainingDate
 import com.davi.gymapp.execution.data.PhotoFiles
 import com.davi.gymapp.execution.data.RecordedSet
 import com.davi.gymapp.execution.data.RestAlarm
@@ -33,6 +35,10 @@ import com.davi.gymapp.history.data.historySummary
 import com.davi.gymapp.history.data.mergeSessions
 import com.davi.gymapp.reminder.data.DailyReminder
 import com.davi.gymapp.reminder.data.DailyReminderReceiver
+import com.davi.gymapp.reminder.data.MotivationalMessage
+import com.davi.gymapp.reminder.data.MotivationalMessages
+import com.davi.gymapp.reminder.data.MotivationalMessagesApi
+import com.davi.gymapp.reminder.data.MotivationalMessagesRepository
 import com.davi.gymapp.training.data.EquipmentType
 import com.davi.gymapp.training.data.Exercise
 import com.davi.gymapp.training.data.ExerciseCategory
@@ -66,6 +72,7 @@ import java.io.IOException
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -101,6 +108,7 @@ class HistoryReminderIntegrationTest {
         var submitted: String? = null
         var measurement: BodyMeasurement? = null
         var count = 0
+        var savedMessages = MotivationalMessages(emptyList())
         val existingHeight = BodyMeasurement("height", "2026-12-20T12:00:00Z", heightCm = "180.00")
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -108,6 +116,13 @@ class HistoryReminderIntegrationTest {
             val body = when {
                 path.endsWith("/users/me") -> json.encodeToString(account)
                 path.endsWith("/auth/logout") -> "{}"
+                path.endsWith("/motivational-messages") && request.method == "PUT" -> {
+                    val buffer = Buffer()
+                    requireNotNull(request.body).writeTo(buffer)
+                    savedMessages = json.decodeFromString(buffer.readUtf8())
+                    json.encodeToString(savedMessages)
+                }
+                path.endsWith("/motivational-messages") -> json.encodeToString(savedMessages)
                 path.endsWith("/sessions") -> {
                     assertEquals("2026-12-21", request.url.queryParameter("date_from"))
                     json.encodeToString(Page(listOf(remote), 1, 30, 0))
@@ -134,7 +149,10 @@ class HistoryReminderIntegrationTest {
         val training = TrainingRepository(retrofit.create(TrainingApi::class.java), auth)
         val execution = ExecutionRepository(db, training, auth, clock, RestAlarm(context), PhotoFiles(isolated))
         val history = HistoryRepository(isolated, retrofit.create(HistoryApi::class.java), auth, training, execution)
-        val reminder = DailyReminder(isolated, auth, clock)
+        val messages = MotivationalMessagesRepository(
+            isolated, retrofit.create(MotivationalMessagesApi::class.java), auth,
+        )
+        val reminder = DailyReminder(isolated, auth, clock, execution, messages)
         try {
             db.executionDao().putSession(WorkoutSessionEntity(session.id, session.accountId, plan.id, session.trainingDate,
                 Instant.parse(session.startedAt).toEpochMilli(), Instant.parse(session.finishedAt).toEpochMilli(), json.encodeToString(session)))
@@ -166,6 +184,28 @@ class HistoryReminderIntegrationTest {
             assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
             assertNull(channel.sound)
             assertFalse(channel.shouldVibrate())
+            val personalized = listOf(MotivationalMessage("one", "Vamos treinar!"), MotivationalMessage("two", "Força!"))
+            assertEquals(personalized, messages.save(account.id, personalized))
+            assertEquals(personalized, messages.refresh(account.id))
+            assertEquals(personalized, messages.cached(account.id))
+            assertTrue(messages.cached("other").isEmpty())
+            if (settings.notificationsAllowed) {
+                val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+                val day = trainingDate(clock.instant(), ZoneId.systemDefault())
+                isolated.getSharedPreferences("daily-reminder", Context.MODE_PRIVATE).edit().putString("scheduled-day", day).commit()
+                reminder.reconcile()
+                val posted = manager.activeNotifications.first { it.id == 301 }.notification
+                assertEquals("Vamos treinar!", posted.extras.getCharSequence("android.text").toString())
+                assertTrue(posted.actions.isNullOrEmpty())
+                reminder.dismiss(account.id, day, explicit = true)
+                assertTrue(manager.activeNotifications.any { it.id == 301 })
+                db.executionDao().putCompletedDay(CompletedDayEntity(account.id, day, session.id))
+                reminder.reconcile()
+                assertEquals("Dispensar", manager.activeNotifications.first { it.id == 301 }.notification.actions.single().title)
+                reminder.dismiss(account.id, day, explicit = true)
+                reminder.reconcile()
+                assertTrue(manager.activeNotifications.none { it.id == 301 })
+            }
             assertFalse(reminder.setEnabled(account.id, false).enabled)
             assertNull(scheduled())
             assertTrue(reminder.setEnabled(account.id, true).enabled)
@@ -179,6 +219,7 @@ class HistoryReminderIntegrationTest {
             context.deleteDatabase(dbName)
             context.deleteSharedPreferences("$testId-pending-measurements")
             context.deleteSharedPreferences("$testId-daily-reminder")
+            context.deleteSharedPreferences("$testId-motivational-messages")
             directory.deleteRecursively()
         }
     }

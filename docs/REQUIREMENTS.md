@@ -34,7 +34,7 @@ Por exemplo, uma ficha de hipertrofia pode conter os treinos A, B e C, cada um c
 - Permitir o acesso após o cadastro sem exigir verificação de e-mail nesta fase.
 - Permitir login e logout com e-mail e senha, por meio da autenticação implementada no próprio backend.
 - Manter uma única sessão autenticada por conta. Um novo login bem-sucedido revoga a sessão anterior; o logout revoga a sessão atual.
-- No Android, realizar login automático após cadastro bem-sucedido, disponibilizar as abas principais depois da autenticação e apresentar nome, e-mail, perfil administrativo quando aplicável e ação de saída na aba Perfil. O logout exige conexão para revogar a sessão.
+- No Android, realizar login automático após cadastro bem-sucedido, disponibilizar as abas principais depois da autenticação e apresentar nome, e-mail e perfil administrativo quando aplicável na aba Perfil. Na versão 1.2, mover a ação de saída para Configurações, acessível pelo Perfil, com confirmação antes do logout. O logout exige conexão para revogar a sessão.
 - Manter a sessão autenticada por até 90 dias a partir do login, com access tokens de 15 minutos, renovação transparente e rotação dos refresh tokens. Solicitar novo login após o prazo da sessão.
 - Recuperar automaticamente uma renovação iniciada cuja resposta se perdeu, inclusive após reiniciar o aplicativo ou restabelecer a rede. Reapresentar somente a mesma operação com sua chave secreta de recuperação. Exigir novo login se a sessão estiver inválida, revogada ou expirada, ou se a recuperação segura for impossível.
 - Preservar os treinos pendentes de usuários previamente autenticados mesmo quando a autenticação expirar durante a execução offline. Renovar a autenticação ou solicitar novo login quando necessário antes da sincronização.
@@ -114,6 +114,14 @@ Ao terminar o descanso, o aplicativo deve solicitar uma vibração contínua de 
 
 O cronômetro inicia automaticamente ao registrar uma série, usando o descanso entre séries ou entre exercícios quando a quantidade planejada é atingida. Somente um descanso fica ativo por vez. Permitir pausar, retomar, reiniciar e pular o descanso. O usuário pode ajustar os dois tempos durante a sessão, dentro dos respectivos limites. O valor zero desativa o descanso daquele tipo. Ao terminar, indicar o término visualmente e vibrar, sem iniciar outro cronômetro automaticamente.
 
+**Versão 1.2, etapa 1 — notificação de treino em andamento:**
+
+- Exibir automaticamente uma notificação silenciosa com o título **Treino em andamento** durante a sessão, removendo-a ao finalizar ou cancelar. Buscar a maior proeminência permitida pelo Android, com Live Updates em dispositivos compatíveis e notificação persistente convencional nos demais.
+- Durante o descanso, exibir **Descanso ativo** e a contagem regressiva em minutos e segundos, atualizada em tempo real, com as ações Pausar, Pular e Reiniciar. Quando pausado, exibir **Descanso pausado** e o tempo restante, substituindo Pausar por Retomar. As ações funcionam diretamente na notificação e mantêm a vibração existente ao término.
+- Fora do descanso, exibir o nome do exercício ativo seguido de **Série n**, em que n representa a próxima série. Começar pelo primeiro exercício planejado, respeitando o aquecimento quando previsto. Registrar uma nova série de outro exercício torna esse exercício ativo, inclusive ao registrar séries extras. Ao atingir as séries planejadas, selecionar o primeiro exercício ainda incompleto na ordem do treino. Atualizar a seleção ao corrigir ou remover registros quando pertinente.
+- Exibir **Aquecimento** até seu registro ou início da musculação, **Cardio final** quando cabível, **Comprovação fotográfica pendente** quando restarem comprovações dos exercícios ou cardio concluídos, e **Aguardando finalização** quando restar finalizar a sessão.
+- Tocar no corpo da notificação abre a tela do treino. As ações Registrar série, Registrar aquecimento e Registrar cardio abrem diretamente os respectivos formulários existentes, com sugestões de carga e repetições ou campos de duração e distância aplicáveis. A ação Tirar foto abre diretamente a câmera do aplicativo para a próxima comprovação pendente. Na finalização, oferecer Abrir treino. As mesmas regras de validação e autorização da tela se aplicam às ações da notificação.
+
 ### RF-06 — Ciclo diário e motivação
 
 - Considerar o dia de treino como o intervalo iniciado às 03:00 e encerrado às 03:00 do dia seguinte, tendo como referência o horário local do usuário.
@@ -122,8 +130,16 @@ O cronômetro inicia automaticamente ao registrar uma série, usando o descanso 
 - Programar diariamente a notificação motivacional para as 03:00, inclusive nos dias sem treino.
 - Configurar a notificação como de alta importância para dar destaque ao lembrete.
 - Manter o lembrete após a conclusão do treino, sem remoção automática pelo aplicativo em razão dessa conclusão.
-- Alternar mensagens motivacionais curtas. O canal de alta importância será silencioso por padrão, sujeito às configurações do usuário no sistema. Tocar no lembrete abre a aba Início e o usuário pode dispensá-lo manualmente.
-- Habilitar os lembretes por padrão e permitir sua ativação ou desativação no Perfil. Mantê-los disponíveis offline, interrompê-los após logout e recuperar o agendamento após reinicialização, mudança de fuso horário ou recuperação das permissões.
+- Alternar mensagens motivacionais curtas. O canal de alta importância será silencioso por padrão, sujeito às configurações do usuário no sistema. Tocar no lembrete abre a aba Início. Na versão 1.2, configurar `setOngoing(true)` e disponibilizar uma ação explícita de dispensa apenas depois da finalização do treino do dia, inclusive quando finalizado localmente sem conexão. A conclusão não remove o lembrete automaticamente. O Android 14 e versões posteriores podem permitir a dispensa por gesto mesmo antes da conclusão.
+- Habilitar os lembretes por padrão e permitir sua ativação ou desativação. Na versão 1.2, mover os controles do Perfil para a página Lembrete de treino em Configurações. Mantê-los disponíveis offline, interrompê-los após logout e recuperar o agendamento após reinicialização, mudança de fuso horário ou recuperação das permissões.
+
+**Versão 1.2, etapa 2 — configurações e mensagens personalizadas:**
+
+- Disponibilizar Configurações a partir do Perfil, com seleção de tema claro, escuro ou conforme o sistema, acesso às páginas Lembrete de treino e Mensagens motivacionais personalizadas, e ação Sair com confirmação.
+- Na página de mensagens, apresentar título, breve descrição, botão **Adicionar mensagem** em toda a largura disponível com margens laterais, contador de mensagens e lista ordenada com opções de edição e exclusão.
+- Permitir até 15 mensagens de até 200 caracteres por conta. Permitir reordenar a lista por uma alça de arraste vertical, sustentando o dedo na alça para mover a mensagem. Preservar a ordem salva e sincronizá-la com o backend.
+- Utilizar uma mensagem por dia no lembrete das 03:00, começando pela primeira na ordem cadastrada e retornando ao início após a última. Manter a continuidade do ciclo quando a lista for reorganizada ou editada, sem reiniciar pela primeira mensagem. Ao excluir uma mensagem, preservar a sequência das restantes. Após dias sem entrega, retomar pela próxima mensagem ainda não exibida. Alterações feitas durante o dia entram em vigor no próximo lembrete. Com lista vazia, utilizar as mensagens padrão.
+- Armazenar as mensagens no backend por conta e manter cópia local para leitura e entrega offline. Exigir conexão para adicionar, editar, excluir ou reordenar mensagens.
 
 O Android controla a ordenação, as permissões e o momento efetivo de exibição das notificações. O aplicativo deve buscar o horário e a prioridade definidos, dentro dessas condições.
 

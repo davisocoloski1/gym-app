@@ -4,6 +4,7 @@ import com.davi.gymapp.BuildConfig
 import com.davi.gymapp.auth.data.AuthApi
 import com.davi.gymapp.execution.data.SyncApi
 import com.davi.gymapp.history.data.HistoryApi
+import com.davi.gymapp.reminder.data.MotivationalMessagesApi
 import com.davi.gymapp.training.data.TrainingApi
 import dagger.Module
 import dagger.Provides
@@ -77,4 +78,9 @@ object NetworkModule {
     @Singleton
     fun provideHistoryApi(client: OkHttpClient): HistoryApi =
         createRetrofit(BuildConfig.API_BASE_URL, createAuthHttpClient(client)).create(HistoryApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideMotivationalMessagesApi(client: OkHttpClient): MotivationalMessagesApi =
+        createRetrofit(BuildConfig.API_BASE_URL, createAuthHttpClient(client)).create(MotivationalMessagesApi::class.java)
 }

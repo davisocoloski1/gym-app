@@ -2,6 +2,7 @@ package com.davi.gymapp
 
 import androidx.room.Room
 import android.graphics.Bitmap
+import android.app.NotificationManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.davi.gymapp.auth.data.Account
@@ -22,6 +23,7 @@ import com.davi.gymapp.execution.data.RecordedActivity
 import com.davi.gymapp.execution.data.AdministrativeDecision
 import com.davi.gymapp.execution.data.SessionUpload
 import com.davi.gymapp.execution.data.RestAlarm
+import com.davi.gymapp.execution.data.WorkoutNotification
 import com.davi.gymapp.training.data.Cardio
 import com.davi.gymapp.training.data.EquipmentType
 import com.davi.gymapp.training.data.Exercise
@@ -66,7 +68,7 @@ class ExecutionPersistenceTest {
         val store = MemoryStore(authSession(account, clock))
         val group = MuscleGroup("g", "Grupo", true)
         val exercise = Exercise("e", "Exercício", group, emptyList(), EquipmentType.Machine, ExerciseCategory.Strength, active = true)
-        val a = Workout("a", "A", 0, 0, 0, true, listOf(PlannedExercise("p", 0, exercise, 2, 8, 12)), null, null)
+        val a = Workout("a", "A", 0, 60, 0, true, listOf(PlannedExercise("p", 0, exercise, 2, 8, 12)), null, null)
         val b = a.copy(id = "b", position = 1, cardio = Cardio(exercise.copy(category = ExerciseCategory.Cardio), 60, 100))
         val plan = WorkoutPlan("plan", "Ficha", null, false, true, true, true, "a", listOf(a, b), "test-signed-plan")
         val json = Json { ignoreUnknownKeys = true }
@@ -98,10 +100,27 @@ class ExecutionPersistenceTest {
             repo.start(account.id, "a")
             repo.recordSet(account.id, "p", null, RecordedSet(10, "20", true))
             val original = repo.observe(account.id).first().active!!
+            val timer = requireNotNull(original.rest)
+            val notification = WorkoutNotification(context, clock)
+            val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+            notification.show(original)
+            if (manager.areNotificationsEnabled()) {
+                val posted = manager.activeNotifications.first { it.id == 302 }.notification
+                assertEquals(listOf("Pausar", "Pular", "Reiniciar"), posted.actions.map { it.title.toString() })
+            }
+            repo.notificationRestAction("other", original.id, timer.id, "pause")
+            assertEquals(timer, repo.observe(account.id).first().active?.rest)
+            repo.notificationRestAction(account.id, original.id, timer.id, "pause")
+            assertNull(repo.observe(account.id).first().active?.rest?.deadlineMillis)
+            repo.notificationRestAction(account.id, original.id, timer.id, "resume")
+            val running = repo.observe(account.id).first().active!!
+            repo.notificationRestAction(account.id, original.id, timer.id, "skip")
+            assertEquals(running.rest, repo.observe(account.id).first().active?.rest)
+            notification.show(null)
             db.close()
             db = openDatabase()
             repo = repository(db)
-            assertEquals(original, repo.observe(account.id).first().active)
+            assertEquals(running, repo.observe(account.id).first().active)
             assertNull(repo.observe("other").first().active)
             assertEquals("test-signed-plan", repo.cachedPlan(account.id)?.signedPlan)
             clock.current = clock.current.plusSeconds(120)

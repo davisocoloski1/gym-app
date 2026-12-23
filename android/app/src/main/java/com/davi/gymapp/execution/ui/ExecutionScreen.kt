@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,8 @@ import com.davi.gymapp.execution.data.PhotoProof
 import com.davi.gymapp.execution.data.ValidationStatus
 import com.davi.gymapp.execution.data.MAX_PHOTO_CAPTURES
 import com.davi.gymapp.execution.data.WorkoutSession
+import com.davi.gymapp.execution.data.WorkoutNotificationRequest
+import com.davi.gymapp.execution.data.notificationTarget
 import com.davi.gymapp.training.data.EquipmentType
 import com.davi.gymapp.training.data.PlannedExercise
 import com.davi.gymapp.training.ui.TrainingError
@@ -59,6 +62,8 @@ fun ExecutionScreen(
     viewModel: ExecutionViewModel,
     onBack: () -> Unit,
     reauthenticationRequired: Boolean = false,
+    notificationRequest: WorkoutNotificationRequest? = null,
+    onNotificationRequestConsumed: () -> Unit = {},
 ) {
     val screenModifier = if (reauthenticationRequired) Modifier.fillMaxSize().safeDrawingPadding() else Modifier.fillMaxSize()
     val session = state.overview.active
@@ -78,6 +83,8 @@ fun ExecutionScreen(
     var restSettings by remember(session.id) { mutableStateOf<RestKind?>(null) }
     var administrativeTarget by remember(session.id) { mutableStateOf<Pair<ProofKind, String?>?>(null) }
     var completionDialog by remember(session.id) { mutableStateOf<Boolean?>(null) }
+    var directExercise by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
+    var directActivity by rememberSaveable(session.id) { mutableStateOf<Boolean?>(null) }
     val canAdminister = state.overview.canAdminister
     val enabled = !state.busy
     val waitingForAnalysis = session.canFinish && state.networkAvailable && !reauthenticationRequired && session.awaitingInitialAnalysis
@@ -85,6 +92,34 @@ fun ExecutionScreen(
         viewModel.clearError()
         cameraExercise = id
         cameraKind = kind
+    }
+    LaunchedEffect(notificationRequest, state.busy) {
+        val request = notificationRequest ?: return@LaunchedEffect
+        if (state.busy) return@LaunchedEffect
+        if (request.matchesTarget(session) && session.rest?.let { !it.finished && it.remainingAt(now) > 0 } != true) {
+            when (request.action) {
+                "set" -> directExercise = request.exerciseId
+                "warmup" -> directActivity = true
+                "cardio" -> directActivity = false
+                "photo" -> session.notificationTarget().proofKind?.let { openCamera(it, request.exerciseId) }
+            }
+        }
+        onNotificationRequestConsumed()
+    }
+    directExercise?.let { id ->
+        session.workout.exercises.firstOrNull { it.id == id }?.let { planned ->
+            RecordedSetDialog(planned, session.sets[id].orEmpty(), null,
+                onSave = { directExercise = null; viewModel.recordSet(accountId, id, null, it) },
+                onRemove = null,
+                onDismiss = { directExercise = null },
+            )
+        }
+    }
+    directActivity?.let { warmup ->
+        ActivityDialog(if (warmup) session.warmup else session.cardio, warmup,
+            onSave = { directActivity = null; viewModel.recordActivity(accountId, warmup, it) },
+            onDismiss = { directActivity = null },
+        )
     }
     Column(screenModifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -322,18 +357,33 @@ private fun ExerciseCard(
         }
     }
     if (dialog) {
-        val initial = editing?.let { sets.getOrNull(it) } ?: sets.lastOrNull()
-        val index = editing
-        SetDialog(
-            initialReps = initial?.repetitions?.toString() ?: planned.minReps.toString(),
-            initialWeight = initial?.weightKg?.replace('.', ',') ?: if (planned.exercise.equipmentType == EquipmentType.Bodyweight) "0" else "",
-            initialPerSide = if (index != null) initial?.weightPerSide else initial?.weightPerSide ?: false,
-            editing = index != null,
-            onSave = { value -> dialog = false; onSave(index, value) },
-            onRemove = if (index != null) ({ dialog = false; onRemove(index) }) else null,
+        RecordedSetDialog(planned, sets, editing,
+            onSave = { value -> dialog = false; onSave(editing, value) },
+            onRemove = editing?.let { index -> { dialog = false; onRemove(index) } },
             onDismiss = { dialog = false },
         )
     }
+}
+
+@Composable
+private fun RecordedSetDialog(
+    planned: PlannedExercise,
+    sets: List<RecordedSet>,
+    index: Int?,
+    onSave: (RecordedSet) -> Unit,
+    onRemove: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val initial = index?.let { sets.getOrNull(it) } ?: sets.lastOrNull()
+    SetDialog(
+        initialReps = initial?.repetitions?.toString() ?: planned.minReps.toString(),
+        initialWeight = initial?.weightKg?.replace('.', ',') ?: if (planned.exercise.equipmentType == EquipmentType.Bodyweight) "0" else "",
+        initialPerSide = if (index != null) initial?.weightPerSide else initial?.weightPerSide ?: false,
+        editing = index != null,
+        onSave = onSave,
+        onRemove = onRemove,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
@@ -511,27 +561,37 @@ private fun ActivityCard(
         }
     }
     if (dialog) {
-        var duration by remember { mutableStateOf(actual?.durationSeconds?.toString().orEmpty()) }
-        var distance by remember { mutableStateOf(actual?.distanceMeters?.toString().orEmpty()) }
-        val seconds = duration.toIntOrNull()?.takeIf { it > 0 && (!warmup || it <= 600) }
-        val meters = distance.toIntOrNull()?.takeIf { it >= 0 }
-        val valid = seconds != null && (meters != null || (warmup && distance.isBlank()))
-        AlertDialog(
-            onDismissRequest = { dialog = false },
-            title = { Text(if (warmup) "Registrar aquecimento" else "Registrar cardio") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    NumberField(if (warmup) "Duração (s, até 600)" else "Duração (segundos)", duration, { duration = it })
-                    NumberField(if (warmup) "Distância (m, opcional)" else "Distância (metros)", distance, { distance = it })
-                    if (actual != null) TextButton(onClick = { dialog = false; onSave(null) }) { Text("Remover registro") }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { if (seconds != null) { dialog = false; onSave(RecordedActivity(seconds, meters)) } }, enabled = valid) { Text("Salvar") }
-            },
-            dismissButton = { TextButton(onClick = { dialog = false }) { Text("Cancelar") } },
-        )
+        ActivityDialog(actual, warmup, onSave = { dialog = false; onSave(it) }, onDismiss = { dialog = false })
     }
+}
+
+@Composable
+private fun ActivityDialog(
+    actual: RecordedActivity?,
+    warmup: Boolean,
+    onSave: (RecordedActivity?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var duration by remember { mutableStateOf(actual?.durationSeconds?.toString().orEmpty()) }
+    var distance by remember { mutableStateOf(actual?.distanceMeters?.toString().orEmpty()) }
+    val seconds = duration.toIntOrNull()?.takeIf { it > 0 && (!warmup || it <= 600) }
+    val meters = distance.toIntOrNull()?.takeIf { it >= 0 }
+    val valid = seconds != null && (meters != null || (warmup && distance.isBlank()))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (warmup) "Registrar aquecimento" else "Registrar cardio") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumberField(if (warmup) "Duração (s, até 600)" else "Duração (segundos)", duration, { duration = it })
+                NumberField(if (warmup) "Distância (m, opcional)" else "Distância (metros)", distance, { distance = it })
+                if (actual != null) TextButton(onClick = { onSave(null) }) { Text("Remover registro") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (seconds != null) { onSave(RecordedActivity(seconds, meters)) } }, enabled = valid) { Text("Salvar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 @Composable

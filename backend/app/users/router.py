@@ -10,6 +10,7 @@ from app.users.schemas import (
     BodyMeasurementResponse,
     BodyMeasurementWrite,
     LatestBodyMeasurements,
+    MotivationalMessages,
     UserResponse,
 )
 
@@ -19,6 +20,18 @@ router = APIRouter(prefix="/api/v1/users", tags=["users"])
 @router.get("/me", response_model=UserResponse)
 def me(user: CurrentUser) -> UserResponse:
     return UserResponse.model_validate(user)
+
+
+@router.get("/me/motivational-messages", response_model=MotivationalMessages)
+def get_messages(db: Database, user: CurrentUser) -> MotivationalMessages:
+    return service.list_messages(db, user)
+
+
+@router.put("/me/motivational-messages", response_model=MotivationalMessages)
+def replace_messages(
+    data: MotivationalMessages, db: Database, user: CurrentUser
+) -> MotivationalMessages:
+    return service.replace_messages(db, user, data)
 
 
 @router.post(

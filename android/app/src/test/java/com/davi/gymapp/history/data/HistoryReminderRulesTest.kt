@@ -6,7 +6,8 @@ import com.davi.gymapp.execution.data.WorkoutSession
 import com.davi.gymapp.history.ui.TrendPoint
 import com.davi.gymapp.history.ui.trendScale
 import com.davi.gymapp.reminder.data.nextReminder
-import com.davi.gymapp.reminder.data.reminderMessage
+import com.davi.gymapp.reminder.data.MotivationalMessage
+import com.davi.gymapp.reminder.data.nextMessage
 import com.davi.gymapp.training.data.EquipmentType
 import com.davi.gymapp.training.data.Exercise
 import com.davi.gymapp.training.data.ExerciseCategory
@@ -16,7 +17,6 @@ import com.davi.gymapp.training.data.Workout
 import com.davi.gymapp.training.data.WorkoutPlan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +25,21 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 class HistoryReminderRulesTest {
+    @Test
+    fun messageRotationPreservesIdentityAcrossReorderingAndEditing() {
+        val a = MotivationalMessage("a", "Primeira")
+        val b = MotivationalMessage("b", "Segunda")
+        val c = MotivationalMessage("c", "Terceira")
+        val first = nextMessage(listOf(a, b, c), emptySet())
+        assertEquals(a, first.message)
+        val changed = listOf(c, a.copy(text = "Editada"), b)
+        val second = nextMessage(changed, first.deliveredIds)
+        assertEquals(c, second.message)
+        val third = nextMessage(listOf(b, c), second.deliveredIds)
+        assertEquals(b, third.message)
+        assertEquals(c, nextMessage(listOf(c, b), third.deliveredIds).message)
+    }
+
     @Test
     fun localHistoryMergesBySessionAndAggregatesRepeatedExercises() {
         val exercise = Exercise("e", "Supino", MuscleGroup("g", "Peito", true), emptyList(), EquipmentType.Machine, ExerciseCategory.Strength, active = true)
@@ -81,6 +96,5 @@ class HistoryReminderRulesTest {
         val transition = nextReminder(Instant.parse("2026-03-29T00:30:00Z"), berlin)
         assertEquals(3, transition.trigger.atZone(berlin).hour)
         assertEquals(LocalDate.parse("2026-03-29"), transition.day)
-        assertNotEquals(reminderMessage(transition.day), reminderMessage(transition.day.plusDays(1)))
     }
 }
