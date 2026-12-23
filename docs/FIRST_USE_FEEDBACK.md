@@ -209,4 +209,4 @@ Fotografias utilizadas temporariamente, redimensionadas para até 1280 pixels, c
 - [Lee Priest Sam's Fitness Pec Fly.jpg](https://commons.wikimedia.org/wiki/File:Lee_Priest_Sam%27s_Fitness_Pec_Fly.jpg), Sam's Fitness - Gym Equipment, licença [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) declarada pela Wikimedia Commons, com revisão de licença pendente. Utilizada somente na avaliação privada.
 - [Chest Incline.jpg](https://commons.wikimedia.org/wiki/File:Chest_Incline.jpg), Aliva Sahoo, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-A etapa 1 inclui as mudanças de execução, sincronização e histórico para modo de carga e cardio compensado. A produção receberá a atualização depois da conclusão e validação das duas etapas da versão 1.1.
+A etapa 1 inclui as mudanças de execução, sincronização e histórico para modo de carga e cardio compensado. Após concluir e validar também a etapa 2, a versão 1.1 foi publicada em produção no Render, com migrations `0008` e `0009` aplicadas e APK assinado disponível. Os resultados da publicação estão em [PROGRESS.md](PROGRESS.md).
