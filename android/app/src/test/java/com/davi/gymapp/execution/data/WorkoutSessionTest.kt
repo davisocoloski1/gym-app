@@ -39,7 +39,11 @@ class WorkoutSessionTest {
         val four = three.copy(sets = three.sets + ("p3" to List(2) { set }))
         assertTrue(four.strengthComplete)
         assertFalse(four.canCancel)
-        assertFalse(four.copy(cardio = RecordedActivity(600, 999)).physicalComplete)
+        assertFalse(four.copy(cardio = RecordedActivity(600, 649)).physicalComplete)
+        assertFalse(four.copy(cardio = RecordedActivity(389, 1000)).physicalComplete)
+        assertFalse(four.copy(cardio = RecordedActivity(599, 999)).physicalComplete)
+        assertTrue(four.copy(cardio = RecordedActivity(600, 650)).physicalComplete)
+        assertTrue(four.copy(cardio = RecordedActivity(390, 1000)).canCapture(ProofKind.Cardio, null))
         val physical = four.copy(cardio = RecordedActivity(600, 1000))
         assertTrue(physical.physicalComplete)
         assertFalse(physical.canFinish)
@@ -71,5 +75,6 @@ class WorkoutSessionTest {
         assertNull(RecordedSet.fromInput("0", "12"))
         assertNull(RecordedSet.fromInput("8", "1,2345"))
         assertEquals(RecordedSet(8, "12.5"), RecordedSet.fromInput("8", "12,500"))
+        assertEquals(RecordedSet(8, "30", true), RecordedSet.fromInput("8", "30", true))
     }
 }

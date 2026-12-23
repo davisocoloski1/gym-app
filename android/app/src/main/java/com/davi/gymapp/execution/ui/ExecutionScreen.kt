@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.davi.gymapp.execution.data.RecordedActivity
+import com.davi.gymapp.execution.data.AdministrativeDecision
 import com.davi.gymapp.execution.data.RecordedSet
 import com.davi.gymapp.execution.data.RestKind
 import com.davi.gymapp.execution.data.ProofKind
@@ -74,6 +76,9 @@ fun ExecutionScreen(
     var cameraKind by rememberSaveable(session.id) { mutableStateOf<ProofKind?>(null) }
     var cameraExercise by rememberSaveable(session.id) { mutableStateOf<String?>(null) }
     var restSettings by remember(session.id) { mutableStateOf<RestKind?>(null) }
+    var administrativeTarget by remember(session.id) { mutableStateOf<Pair<ProofKind, String?>?>(null) }
+    var completionDialog by remember(session.id) { mutableStateOf<Boolean?>(null) }
+    val canAdminister = state.overview.canAdminister
     val enabled = !state.busy
     val waitingForAnalysis = session.canFinish && state.networkAvailable && !reauthenticationRequired && session.awaitingInitialAnalysis
     fun openCamera(kind: ProofKind, id: String?) {
@@ -98,6 +103,12 @@ fun ExecutionScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Text("${session.completedExercises}/$total exercícios • mínimo ${session.requiredExercises}", style = MaterialTheme.typography.bodyMedium)
+        if (canAdminister) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = session.administrativeMode, onCheckedChange = { viewModel.setAdministrativeMode(accountId, it) }, enabled = enabled)
+                Text("Treino sem validação fotográfica")
+            }
+        }
         TrainingError(state.error)
         session.rest?.let {
             RestCard(
@@ -138,7 +149,8 @@ fun ExecutionScreen(
                     proofContent = {
                         ProofStatus(session, ProofKind.Exercise, planned.id, enabled,
                             onCapture = { openCamera(ProofKind.Exercise, planned.id) },
-                            onRetry = { viewModel.retrySync(accountId) })
+                            onRetry = { viewModel.retrySync(accountId) },
+                            onAdmin = if (canAdminister) ({ administrativeTarget = ProofKind.Exercise to planned.id }) else null)
                     },
                 )
             }
@@ -149,27 +161,29 @@ fun ExecutionScreen(
                         target = "Meta: ${durationLabel(planned.durationSeconds ?: 0)} e ${planned.distanceMeters ?: 0} m",
                         actual = session.cardio,
                         warmup = false,
-                        enabled = enabled && (session.strengthComplete || session.cardio != null),
+                        enabled = enabled && (session.strengthGoalAccepted || session.cardio != null || canAdminister),
                         onSave = { viewModel.recordActivity(accountId, false, it) },
                     )
                     Text(
                         if (session.cardioComplete) "Meta de cardio atingida" else "Meta de cardio pendente",
                         color = if (session.cardioComplete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (session.cardioComplete) {
+                    if (session.cardioGoalAccepted || canAdminister) {
                         OutlinedCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
                                 ProofStatus(session, ProofKind.Cardio, null, enabled,
-                                    onCapture = { openCamera(ProofKind.Cardio, null) }, onRetry = { viewModel.retrySync(accountId) })
+                                    onCapture = { openCamera(ProofKind.Cardio, null) }, onRetry = { viewModel.retrySync(accountId) },
+                                    onAdmin = if (canAdminister) ({ administrativeTarget = ProofKind.Cardio to null }) else null)
                             }
                         }
                     }
                 }
             }
             item {
-                if (session.selectedPhoto(ProofKind.Gym, null) != null) {
+                if (session.selectedPhoto(ProofKind.Gym, null) != null || canAdminister) {
                     ProofStatus(session, ProofKind.Gym, null, enabled,
-                        onCapture = { openCamera(ProofKind.Gym, null) }, onRetry = { viewModel.retrySync(accountId) })
+                        onCapture = { openCamera(ProofKind.Gym, null) }, onRetry = { viewModel.retrySync(accountId) },
+                        onAdmin = if (canAdminister) ({ administrativeTarget = ProofKind.Gym to null }) else null)
                 }
                 Button(
                     onClick = {
@@ -182,6 +196,14 @@ fun ExecutionScreen(
                     enabled = enabled && session.physicalComplete && !waitingForAnalysis,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (waitingForAnalysis) "Aguardando análise…" else "Finalizar treino") }
+                if (canAdminister) {
+                    OutlinedButton(onClick = { completionDialog = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                        Text("Finalizar sem validação")
+                    }
+                    if (!session.strengthComplete || !session.cardioComplete) {
+                        TextButton(onClick = { completionDialog = false }, enabled = enabled) { Text("Ajustar exceções das metas") }
+                    }
+                }
                 if (!session.physicalComplete) {
                     Text("Atinja o mínimo de musculação e a meta de cardio planejada para finalizar.", style = MaterialTheme.typography.bodySmall)
                 } else if (!session.proofsComplete) {
@@ -193,6 +215,18 @@ fun ExecutionScreen(
                     }
                 }
             }
+        }
+    }
+    administrativeTarget?.let { (kind, id) ->
+        AdministrativeProofDialog(session, kind, id, onDismiss = { administrativeTarget = null }) { decision, reason ->
+            administrativeTarget = null
+            viewModel.decideProof(accountId, kind, id, decision, reason)
+        }
+    }
+    completionDialog?.let { waive ->
+        AdministrativeCompletionDialog(session, waive, onDismiss = { completionDialog = null }) { strength, cardio, reason ->
+            completionDialog = null
+            viewModel.completionExceptions(accountId, strength, cardio, waive, reason, onBack)
         }
     }
     if (confirmCancel) {
@@ -275,7 +309,8 @@ private fun ExerciseCard(
             if (complete) Text("Exercício concluído", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             sets.forEachIndexed { index, set ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${index + 1}${if (index >= plannedSets) " (extra)" else ""} • ${set.repetitions} reps • ${set.weightKg.replace('.', ',')} kg",
+                    val load = "${set.weightKg.replace('.', ',')} kg ${loadModeLabel(set.weightPerSide)}"
+                    Text("${index + 1}${if (index >= plannedSets) " (extra)" else ""} • ${set.repetitions} reps • $load",
                         modifier = Modifier.weight(1f))
                     TextButton(onClick = { editing = index; dialog = true }, enabled = enabled) { Text("Editar") }
                 }
@@ -292,6 +327,7 @@ private fun ExerciseCard(
         SetDialog(
             initialReps = initial?.repetitions?.toString() ?: planned.minReps.toString(),
             initialWeight = initial?.weightKg?.replace('.', ',') ?: if (planned.exercise.equipmentType == EquipmentType.Bodyweight) "0" else "",
+            initialPerSide = if (index != null) initial?.weightPerSide else initial?.weightPerSide ?: false,
             editing = index != null,
             onSave = { value -> dialog = false; onSave(index, value) },
             onRemove = if (index != null) ({ dialog = false; onRemove(index) }) else null,
@@ -308,24 +344,29 @@ private fun ProofStatus(
     enabled: Boolean,
     onCapture: () -> Unit,
     onRetry: () -> Unit,
+    onAdmin: (() -> Unit)? = null,
 ) {
     val photo = session.selectedPhoto(kind, exerciseId)
     val attempts = session.photoCount(kind, exerciseId)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(if (kind == ProofKind.Gym) "Foto da academia" else "Comprovação fotográfica", style = MaterialTheme.typography.labelLarge)
         val status = when (photo?.status) {
-            null -> "Foto obrigatória"
+            null -> if (session.administrativeMode || session.intervention(kind, exerciseId) != null) "Sem captura" else "Foto obrigatória"
             ValidationStatus.Pending -> if (photo.blocked) "Falha no envio da foto" else "Validação pendente"
             ValidationStatus.Approved -> "Foto aprovada"
             ValidationStatus.Inconclusive -> "Validação inconclusiva"
             ValidationStatus.Rejected -> "Foto reprovada"
+            ValidationStatus.Administrative -> "Intervenção administrativa"
         }
         Text("$status • $attempts/$MAX_PHOTO_CAPTURES capturas", style = MaterialTheme.typography.bodyMedium,
             color = if (photo?.status == ValidationStatus.Approved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         (photo?.error ?: photo?.reason)?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        session.intervention(kind, exerciseId)?.let { Text(it.decision.label, color = MaterialTheme.colorScheme.primary) }
+        if (session.administrativeMode) Text("Comprovação dispensada no modo administrativo", style = MaterialTheme.typography.bodySmall)
+        if (onAdmin != null && !session.administrativeMode) TextButton(onClick = onAdmin, enabled = enabled) { Text("Intervenção administrativa") }
         if (session.canCapture(kind, exerciseId)) {
             Button(onClick = onCapture, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(if (attempts == 0) "Fotografar" else "Capturar nova foto") }
-        } else if (photo?.status == ValidationStatus.Pending && photo.error != null) {
+        } else if (photo?.status == ValidationStatus.Pending && photo.error != null && session.needsAnalysis(photo.proof)) {
             TextButton(onClick = onRetry, enabled = enabled) { Text("Tentar envio novamente") }
         } else if (attempts >= MAX_PHOTO_CAPTURES && photo?.status != ValidationStatus.Approved && photo?.status != ValidationStatus.Pending) {
             Text("Limite de capturas atingido. O resultado será mantido.", style = MaterialTheme.typography.bodySmall)
@@ -334,9 +375,63 @@ private fun ProofStatus(
 }
 
 @Composable
+private fun AdministrativeProofDialog(session: WorkoutSession, kind: ProofKind, id: String?, onDismiss: () -> Unit, onDecision: (AdministrativeDecision?, String?) -> Unit) {
+    val current = session.intervention(kind, id)
+    var reason by remember { mutableStateOf(current?.reason.orEmpty()) }
+    val result = session.selectedPhoto(kind, id)?.status
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Intervenção na comprovação") },
+        text = {
+            Column {
+                OutlinedTextField(reason, { if (it.length <= 300) reason = it }, label = { Text("Motivo (opcional)") })
+                TextButton(onClick = { onDecision(AdministrativeDecision.Waived, reason) }) { Text("Dispensar comprovação") }
+                if (result in setOf(ValidationStatus.Rejected, ValidationStatus.Inconclusive)) {
+                    TextButton(onClick = { onDecision(AdministrativeDecision.AcceptResult, reason) }) { Text("Prosseguir com resultado da IA") }
+                    TextButton(onClick = { onDecision(AdministrativeDecision.ManualApproval, reason) }) { Text("Aprovar manualmente") }
+                }
+                if (current != null) TextButton(onClick = { onDecision(null, null) }) { Text("Remover intervenção") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
+    )
+}
+
+@Composable
+private fun AdministrativeCompletionDialog(session: WorkoutSession, waivePhotos: Boolean, onDismiss: () -> Unit, onConfirm: (Boolean, Boolean, String?) -> Unit) {
+    var strength by remember { mutableStateOf(session.strengthGoalAccepted && !session.strengthComplete) }
+    var cardio by remember { mutableStateOf(session.cardioGoalAccepted && !session.cardioComplete) }
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (waivePhotos) "Finalizar sem validação?" else "Exceções das metas") },
+        text = {
+            Column {
+                if (waivePhotos) Text("As comprovações restantes serão dispensadas. Os registros efetivos e resultados da IA serão preservados.")
+                if (!session.strengthComplete) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(strength, { strength = it }); Text("Aceitar musculação incompleta")
+                }
+                if (!session.cardioComplete) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(cardio, { cardio = it }); Text("Aceitar cardio incompleto")
+                }
+                OutlinedTextField(reason, { if (it.length <= 300) reason = it }, label = { Text("Motivo (opcional)") })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(strength, cardio, reason) }, enabled = !waivePhotos || ((session.strengthComplete || strength) && (session.cardioComplete || cardio))) {
+                Text(if (waivePhotos) "Finalizar treino" else "Aplicar")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
 private fun SetDialog(
     initialReps: String,
     initialWeight: String,
+    initialPerSide: Boolean?,
     editing: Boolean,
     onSave: (RecordedSet) -> Unit,
     onRemove: (() -> Unit)?,
@@ -344,7 +439,8 @@ private fun SetDialog(
 ) {
     var reps by remember { mutableStateOf(initialReps) }
     var weight by remember { mutableStateOf(initialWeight) }
-    val value = RecordedSet.fromInput(reps, weight)
+    var perSide by rememberSaveable { mutableStateOf(initialPerSide) }
+    val value = RecordedSet.fromInput(reps, weight, perSide)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (editing) "Editar série" else "Registrar série") },
@@ -352,12 +448,34 @@ private fun SetDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Repetições", reps, { reps = it })
                 NumberField("Carga (kg)", weight, { weight = it }, decimal = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = perSide == true, onCheckedChange = { perSide = it })
+                    Text("Carga por lado")
+                }
+                if (perSide == null) {
+                    Text("Modalidade antiga desconhecida.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { perSide = false }) { Text("Definir carga total") }
+                } else {
+                    val description = if (perSide == true) {
+                        "Peso de cada lado ou halter."
+                    } else {
+                        "Carga total do equipamento, incluindo o peso da barra quando aplicável."
+                    }
+                    Text(description, style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Em exercícios unilaterais, informe as repetições por lado.", style = MaterialTheme.typography.bodySmall)
                 if (onRemove != null) TextButton(onClick = onRemove) { Text("Remover série", color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = { TextButton(onClick = { value?.let(onSave) }, enabled = value != null) { Text("Salvar série") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+internal fun loadModeLabel(perSide: Boolean?): String = when (perSide) {
+    true -> "por lado"
+    false -> "total"
+    null -> "(modalidade desconhecida)"
 }
 
 @Composable

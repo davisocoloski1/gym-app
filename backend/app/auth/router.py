@@ -24,7 +24,11 @@ def login(request: Request, data: Credentials, db: Database) -> TokenResponse:
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(request: Request, data: RefreshRequest, db: Database) -> TokenResponse:
     enforce_limit(db, request, "refresh", 30)
-    return service.refresh(db, data.refresh_token.get_secret_value())
+    return service.refresh(
+        db,
+        data.refresh_token.get_secret_value(),
+        data.recovery_key.get_secret_value() if data.recovery_key else None,
+    )
 
 
 @router.post("/logout", status_code=204)

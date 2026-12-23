@@ -1,6 +1,7 @@
 package com.davi.gymapp.history.data
 
 import com.davi.gymapp.execution.data.ProofKind
+import com.davi.gymapp.execution.data.AdministrativeAction
 import com.davi.gymapp.execution.data.ValidationStatus
 import com.davi.gymapp.training.data.Page
 import com.davi.gymapp.training.data.WorkoutPlan
@@ -30,10 +31,16 @@ data class SessionSummary(
     @SerialName("sync_complete") val syncComplete: Boolean,
     val localPending: Boolean = false,
     val syncError: String? = null,
+    @SerialName("administrative_actions") val administrativeActions: List<AdministrativeAction> = emptyList(),
 )
 
 @Serializable
-data class HistorySet(val position: Int, val repetitions: Int, @SerialName("weight_kg") val weightKg: String)
+data class HistorySet(
+    val position: Int,
+    val repetitions: Int,
+    @SerialName("weight_kg") val weightKg: String,
+    @SerialName("weight_per_side") val weightPerSide: Boolean? = null,
+)
 
 @Serializable
 data class HistoryExercise(
@@ -74,6 +81,7 @@ data class RemoteSessionDetail(
     @SerialName("sync_complete") val syncComplete: Boolean,
     val exercises: List<HistoryExercise>,
     val proofs: List<HistoryProof>,
+    @SerialName("administrative_actions") val administrativeActions: List<AdministrativeAction> = emptyList(),
 )
 
 @Serializable
@@ -86,7 +94,12 @@ data class ExerciseHistoryEntry(
     @SerialName("total_repetitions") val totalRepetitions: Long,
     @SerialName("max_weight_kg") val maxWeightKg: String,
     val localPending: Boolean = false,
-)
+    @SerialName("max_total_weight_kg") val maxTotalWeightKg: String? = null,
+    @SerialName("max_per_side_weight_kg") val maxPerSideWeightKg: String? = null,
+    @SerialName("max_unknown_weight_kg") val maxUnknownWeightKg: String? = null,
+) {
+    val unknownWeightKg get() = maxUnknownWeightKg ?: maxWeightKg.takeIf { maxTotalWeightKg == null && maxPerSideWeightKg == null }
+}
 
 @Serializable
 data class BodyMeasurement(

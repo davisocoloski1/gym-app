@@ -36,6 +36,7 @@ Por exemplo, uma ficha de hipertrofia pode conter os treinos A, B e C, cada um c
 - Manter uma única sessão autenticada por conta. Um novo login bem-sucedido revoga a sessão anterior; o logout revoga a sessão atual.
 - No Android, realizar login automático após cadastro bem-sucedido, disponibilizar as abas principais depois da autenticação e apresentar nome, e-mail, perfil administrativo quando aplicável e ação de saída na aba Perfil. O logout exige conexão para revogar a sessão.
 - Manter a sessão autenticada por até 90 dias a partir do login, com access tokens de 15 minutos, renovação transparente e rotação dos refresh tokens. Solicitar novo login após o prazo da sessão.
+- Recuperar automaticamente uma renovação iniciada cuja resposta se perdeu, inclusive após reiniciar o aplicativo ou restabelecer a rede. Reapresentar somente a mesma operação com sua chave secreta de recuperação. Exigir novo login se a sessão estiver inválida, revogada ou expirada, ou se a recuperação segura for impossível.
 - Preservar os treinos pendentes de usuários previamente autenticados mesmo quando a autenticação expirar durante a execução offline. Renovar a autenticação ou solicitar novo login quando necessário antes da sincronização.
 - Uma sessão ainda dentro do prazo absoluto permite continuar a execução offline a partir da ficha ativa local mesmo quando o access token estiver expirado. Após 90 dias, permitir concluir o treino em andamento e exigir novo login antes de iniciar outro. Preservar os treinos pendentes da conta correspondente também em caso de logout ou troca de conta no dispositivo.
 - Prever a recuperação de senha por e-mail utilizando SMTP. A implementação do envio de e-mails e do fluxo dependente dessa integração ficará no backlog.
@@ -83,13 +84,15 @@ Por exemplo, uma ficha de hipertrofia pode conter os treinos A, B e C, cada um c
 - Permitir iniciar uma sessão a partir de um treino da ficha ativa.
 - Manter somente uma sessão em execução por vez e limitar a conclusão a um treino de academia por dia de treino.
 - Registrar as séries realizadas, as repetições efetivas e a carga utilizada em cada série.
+- A partir da versão 1.1, registrar o marcador **Carga por lado** em cada série. Marcado, o valor representa cada lado ou halter. Desmarcado, representa a carga total do equipamento, incluindo a barra e as anilhas quando aplicável. O peso corporal fica fora desse valor. Sugerir a modalidade da última série do exercício e adotar carga total inicialmente. Nos exercícios unilaterais, registrar as repetições por lado. Preservar a carga digitada sem multiplicação automática e permitir corrigir o marcador durante a execução. Os registros anteriores têm modalidade desconhecida.
 - Permitir corrigir as cargas e repetições registradas durante a execução, preservando o planejamento original da sessão.
 - Permitir séries adicionais, sem alterar a quantidade de séries planejadas usada no cálculo de conclusão dos exercícios.
 - Permitir o acompanhamento do progresso dos exercícios e do treino em execução.
 - Apresentar a execução em uma tela dedicada, com os exercícios na ordem planejada e liberdade para alternar entre eles. Sugerir a carga e as repetições da última série registrada no mesmo exercício. Permitir o registro manual da duração e distância de aquecimento e cardio.
 - Considerar concluído um exercício quando todas as suas séries planejadas tiverem sido cumpridas.
 - Permitir finalizar a sessão quando pelo menos 75% dos exercícios planejados estiverem concluídos e as capturas fotográficas obrigatórias tiverem sido realizadas.
-- Calcular a conclusão da musculação separadamente do cardio. Quando houver cardio final planejado, sua conclusão é obrigatória, considerando as metas de duração e distância configuradas. O aquecimento possui limite de 10 minutos e seu registro não entra no cálculo de conclusão.
+- Permitir ao administrador aprovar expressamente exceções independentes à conclusão da musculação abaixo de 75% e à meta de cardio. Exibir o resultado físico efetivamente registrado. O limite diário e avanço da sequência seguem a regra geral. As permissões valem somente para sessões da própria conta.
+- Calcular a conclusão da musculação separadamente do cardio. Quando houver cardio final planejado, sua conclusão é obrigatória e exige 100% de uma meta (duração ou distância) e pelo menos 65% da outra, em ambos os sentidos, inclusive quando as duas forem atingidas. Aplicar os limites inclusivos em segundos e metros, preservar os valores reais e liberar a comprovação fotográfica somente após a conclusão. O aquecimento possui limite de 10 minutos e seu registro não entra no cálculo de conclusão.
 - Permitir cancelar uma sessão que não atingiu 75%, descartando seus dados temporários após confirmação do usuário. O cancelamento não conta como treino concluído.
 - Preservar sessões finalizadas sem permitir sua edição ou exclusão no MVP.
 - Avançar na sequência após a finalização local, inclusive offline. Uma reprovação fotográfica posterior não interrompe esse avanço.
@@ -129,6 +132,7 @@ O Android controla a ordenação, as permissões e o momento efetivo de exibiç�
 - Exigir uma foto do aparelho após cumprir as séries planejadas de cada exercício concluído. Séries extras acrescentadas posteriormente não exigem nova fotografia.
 - Exigir também uma foto geral do interior da academia ao finalizar a sessão.
 - Exigir uma foto do aparelho após a conclusão do cardio final planejado.
+- Permitir ao administrador dispensar comprovações individuais de exercício, cardio ou academia, dispensar todas as restantes ao finalizar ou selecionar o modo de treino sem validação desde o início da execução. Registrar a intervenção, mesmo quando efetuada offline.
 - Permitir capturar as fotos diretamente pela câmera do aplicativo. A seleção de imagens existentes na galeria é vedada.
 - Disponibilizar a câmera traseira após a série planejada final, com prévia, flash quando disponível, confirmação e opção de refazer a foto antes de confirmá-la. O cronômetro permanece em andamento. A foto geral é solicitada na finalização, após verificar as demais comprovações e requisitos físicos.
 - Para exercícios com pesos livres, como rosca martelo, rosca na barra e elevação lateral, adotar temporariamente um critério mínimo que aceite a foto de dois halteres.
@@ -136,11 +140,14 @@ O Android controla a ordenação, as permissões e o momento efetivo de exibiç�
 
 As fotos têm finalidade de validação motivacional e serão analisadas com critérios visuais simples, adequados à compatibilidade do aparelho ou do ambiente. A análise identifica a plausibilidade da evidência apresentada.
 
+Considerar a função mecânica e os modelos equivalentes de fabricantes distintos. No Peck Deck e no crucifixo inverso, aceitar máquinas dedicadas ou de dupla função, com pegadores ou apoios de antebraços, independentemente do tipo de resistência. Quando a função não puder ser discriminada visualmente, o resultado esperado é inconclusivo. Supino na máquina e crossover possuem critérios distintos.
+
 ### RF-08 — Validação automática das fotografias
 
 - Utilizar a API da OpenAI por meio do backend para analisar cada foto.
 - Verificar se o aparelho fotografado é compatível com o exercício ou com seu critério mínimo aprovado, e se a fotografia geral apresenta um ambiente de academia.
 - Permitir que o resultado da análise seja classificado como **aprovado**, **inconclusivo** ou **reprovado**.
+- Após resultado reprovado ou inconclusivo, permitir ao administrador prosseguir antecipadamente com o resultado obtido ou registrar aprovação manual. Cada intervenção possui motivo opcional, instante, alvo e autoria. O resultado original da IA é preservado. O histórico identifica as ações e o servidor valida as permissões atuais ao receber a sessão.
 - Realizar a análise imediatamente quando houver conexão e o serviço estiver disponível.
 - Permitir a captura de uma nova foto quando a validação online for reprovada ou inconclusiva, com até cinco capturas por comprovação.
 - Contabilizar as fotografias confirmadas. Permitir continuar a execução enquanto a análise é realizada. Se o resultado estiver disponível e a foto for reprovada ou inconclusiva, solicitar outra captura até a aprovação ou a quinta tentativa.
@@ -178,6 +185,7 @@ A meta inicial de latência da validação online é de até cinco segundos em c
 - Permitir registrar e consultar peso corporal e altura.
 - Organizar a aba Histórico em Treinos, Exercícios e Evolução corporal. Exibir sessões em ordem cronológica com filtros por período e detalhe individual, incluindo os treinos finalizados que aguardam sincronização no dispositivo, sem duplicar registros ao recebê-los do servidor.
 - Apresentar gráficos de carga máxima, séries e repetições por exercício de musculação, e gráficos independentes de peso e altura. Disponibilizar o histórico dos valores exibidos nos gráficos.
+- Exibir a modalidade da carga em cada série e apresentar a carga máxima em gráficos separados para carga total, carga por lado e modalidade desconhecida, preservando os totais de séries e de repetições registrados.
 - Oferecer no Perfil o registro de peso e/ou altura, com a data atual por padrão e possibilidade de selecionar datas anteriores. Manter a mesma identificação do registro em caso de reenvio após falha.
 
 O histórico de sessões utiliza a data do treino no ciclo diário das 03:00, preservando o estado da comprovação fotográfica. A evolução da musculação apresenta, por sessão e exercício do catálogo, a carga máxima, o número de séries efetivamente registradas e a soma das repetições, incluindo as séries extras. O cardio permanece identificável pelos registros de duração e distância da sessão.
@@ -214,4 +222,7 @@ Os registros corporais utilizam peso em quilogramas e altura em centímetros, co
 
 - Reavaliação dos limites iniciais de requisições de autenticação conforme o uso e detalhes do fluxo de recuperação de senha quando a integração SMTP for implementada.
 - Ajustes dos critérios de validação e do nível de detalhe do modelo conforme testes adicionais com fotografias capturadas pelo aplicativo Android.
+- Versão 1.1, etapa 1: continuar aferindo a precisão do reconhecimento de aparelhos equivalentes durante o uso real, incluindo as confusões com supino identificadas na comparação do critério refinado. Pesquisa, resultados e decisões implementadas em [FIRST_USE_FEEDBACK.md](FIRST_USE_FEEDBACK.md).
+- Aferir a recuperação transparente da renovação em condições reais de conectividade durante treinos prolongados, conforme a investigação da versão 1.1.
+- Correção administrativa de registros de treinos finalizados, registros de treinos retroativos e gerenciamento de contas e permissões de terceiros, adiados pelo usuário na etapa 2 da versão 1.1.
 - Política de privacidade e termos de uso antes da disponibilização do aplicativo a outros usuários.

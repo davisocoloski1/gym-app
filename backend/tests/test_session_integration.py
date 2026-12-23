@@ -159,6 +159,12 @@ def test_sync_partial_strength_and_cardio_idempotent(auth_client, monkeypatch) -
         if p.get("planned_exercise_id") != skipped["planned_exercise_id"]
     ]
     data["exercises"][0]["sets"].append({"repetitions": 11, "weight_kg": "27.5"})
+    data["exercises"][0]["sets"][0] = {
+        "repetitions": 10,
+        "weight_kg": "25.125",
+        "weight_per_side": True,
+    }
+    data["cardio"] = {"duration_seconds": 780, "distance_meters": 2000}
     response = client.post(f"{SESSIONS}/sync", json=data, headers=user)
     assert response.status_code == 201, response.text
     session = response.json()
@@ -166,9 +172,17 @@ def test_sync_partial_strength_and_cardio_idempotent(auth_client, monkeypatch) -
     assert session["cardio_completion_percent"] == 100
     assert session["validation_status"] == "pending" and not session["sync_complete"]
     assert len(session["exercises"][0]["sets"]) == 3
+    assert session["exercises"][0]["sets"][0]["weight_per_side"] is True
+    assert session["exercises"][0]["sets"][1]["weight_per_side"] is None
     assert session["next_workout_id"] == plan["workouts"][1]["id"]
     retry = client.post(f"{SESSIONS}/sync", json=data, headers=user)
     assert retry.status_code == 200 and retry.json()["id"] == data["id"]
+    changed_mode = deepcopy(data)
+    changed_mode["exercises"][0]["sets"][0]["weight_per_side"] = False
+    assert (
+        client.post(f"{SESSIONS}/sync", json=changed_mode, headers=user).status_code
+        == 409
+    )
     changed = deepcopy(data)
     changed["exercises"][0]["sets"][0]["weight_kg"] = "100"
     assert (
@@ -188,7 +202,9 @@ def test_reject_incomplete_cardio_and_proofs(auth_client, monkeypatch) -> None:
     data = session_payload(plan, 0)
     invalid = [
         {**data, "cardio": None},
-        {**data, "cardio": {"duration_seconds": 1200, "distance_meters": 1999}},
+        {**data, "cardio": {"duration_seconds": 1200, "distance_meters": 1299}},
+        {**data, "cardio": {"duration_seconds": 779, "distance_meters": 2000}},
+        {**data, "cardio": {"duration_seconds": 1199, "distance_meters": 1999}},
         {**data, "warmup": {"duration_seconds": 601}},
         {**data, "exercises": data["exercises"][:2]},
         {**data, "proofs": data["proofs"][:-1]},

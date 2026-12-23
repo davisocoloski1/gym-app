@@ -33,13 +33,19 @@ def matches_proof(
 
 
 def update_validation_status(session: WorkoutSession) -> None:
-    statuses = {proof.status for proof in session.proofs}
-    if not statuses or "pending" in statuses:
+    statuses = {
+        proof.status
+        for proof in session.proofs
+        if session.proof_intervention(proof) not in {"waived", "manual_approval"}
+    }
+    if "pending" in statuses or (not statuses and not session.administrative_actions):
         session.validation_status = "pending"
     elif "rejected" in statuses:
         session.validation_status = "rejected"
     elif "inconclusive" in statuses:
         session.validation_status = "inconclusive"
+    elif session.administrative_actions:
+        session.validation_status = "administrative"
     else:
         session.validation_status = "approved"
 

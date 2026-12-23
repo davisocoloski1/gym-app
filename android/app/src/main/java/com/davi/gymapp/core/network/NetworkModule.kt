@@ -2,7 +2,6 @@ package com.davi.gymapp.core.network
 
 import com.davi.gymapp.BuildConfig
 import com.davi.gymapp.auth.data.AuthApi
-import com.davi.gymapp.auth.data.RefreshAttempt
 import com.davi.gymapp.execution.data.SyncApi
 import com.davi.gymapp.history.data.HistoryApi
 import com.davi.gymapp.training.data.TrainingApi
@@ -11,8 +10,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
-import okhttp3.Call
-import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -40,13 +37,7 @@ internal fun createAuthHttpClient(client: OkHttpClient): OkHttpClient =
         .retryOnConnectionFailure(false)
         .followRedirects(false)
         .followSslRedirects(false)
-        .eventListener(
-            object : EventListener() {
-                override fun requestHeadersStart(call: Call) {
-                    call.request().tag(RefreshAttempt::class.java)?.requestStarted = true
-                }
-            },
-        ).build()
+        .build()
 
 @Module
 @InstallIn(SingletonComponent::class)

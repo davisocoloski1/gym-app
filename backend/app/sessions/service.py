@@ -39,7 +39,18 @@ def fingerprint(data: SessionSync) -> str:
         data.signed_plan.get_secret_value().encode()
     ).hexdigest()
     content["exercises"].sort(key=lambda item: item["planned_exercise_id"])
+    # Keep the original fingerprint for sessions created by older clients.
+    for exercise in content["exercises"]:
+        for item in exercise["sets"]:
+            if item["weight_per_side"] is None:
+                del item["weight_per_side"]
     content["proofs"].sort(key=lambda item: item["id"])
+    if not content["administrative_actions"]:
+        del content["administrative_actions"]
+    else:
+        content["administrative_actions"].sort(
+            key=lambda item: (item["kind"], item["planned_exercise_id"] or "")
+        )
     return sha256(
         dumps(content, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -107,6 +118,7 @@ def build_exercises(
                         position=index,
                         repetitions=item.repetitions,
                         weight_kg=item.weight_kg,
+                        weight_per_side=item.weight_per_side,
                     )
                     for index, item in enumerate(sets)
                 ],
@@ -115,22 +127,42 @@ def build_exercises(
     return exercises
 
 
+def cardio_complete(
+    seconds: int, meters: int, target_seconds: int, target_meters: int
+) -> bool:
+    return (seconds >= target_seconds and meters * 100 >= target_meters * 65) or (
+        meters >= target_meters and seconds * 100 >= target_seconds * 65
+    )
+
+
 def validate_activities(data: SessionSync, workout: WorkoutResponse) -> None:
+    override = any(
+        action.kind == "cardio_goal" for action in data.administrative_actions
+    )
     if workout.cardio is None:
-        if data.cardio is not None:
+        if data.cardio is not None or override:
             raise HTTPException(status_code=422, detail="Cardio was not planned.")
-    elif (
-        data.cardio is None
-        or data.cardio.distance_meters is None
-        or workout.cardio.duration_seconds is None
-        or workout.cardio.distance_meters is None
-        or data.cardio.duration_seconds < workout.cardio.duration_seconds
-        or data.cardio.distance_meters < workout.cardio.distance_meters
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Planned cardio must be completed in duration and distance.",
+    else:
+        if (
+            workout.cardio.duration_seconds is None
+            or workout.cardio.distance_meters is None
+        ):
+            raise HTTPException(
+                status_code=422, detail="Cardio planning is incomplete."
+            )
+        if data.cardio is not None and data.cardio.distance_meters is None:
+            raise HTTPException(status_code=422, detail="Cardio distance is required.")
+        complete = data.cardio is not None and cardio_complete(
+            data.cardio.duration_seconds,
+            data.cardio.distance_meters,
+            workout.cardio.duration_seconds,
+            workout.cardio.distance_meters,
         )
+        if complete == override:
+            raise HTTPException(
+                status_code=422,
+                detail="Cardio goal or exception does not match the result.",
+            )
     if data.warmup and (workout.warmup is None or data.warmup.duration_seconds > 600):
         raise HTTPException(
             status_code=422, detail="Warmup must be planned and limited to 10 minutes."
@@ -157,7 +189,17 @@ def build_proofs(
     if workout.cardio is not None:
         required.add((ProofKind.CARDIO, None))
     captured = {(proof.kind, proof.planned_exercise_id) for proof in data.proofs}
-    if captured != required or len(captured) != len(data.proofs):
+    decisions = {
+        (action.kind, action.planned_exercise_id): action.decision
+        for action in data.administrative_actions
+        if action.decision != "incomplete"
+    }
+    waived = {target for target, decision in decisions.items() if decision == "waived"}
+    if (
+        not decisions.keys() <= required
+        or not required - waived <= captured <= required
+        or len(captured) != len(data.proofs)
+    ):
         raise HTTPException(
             status_code=422, detail="Exactly one photo per required proof is needed."
         )
@@ -194,6 +236,23 @@ def sync_session(
                 status_code=409, detail="Session ID already registered."
             )
         return existing, False
+    if data.administrative_actions:
+        role = db.scalar(select(User.role).where(User.id == user.id))
+        if role != "admin":
+            raise HTTPException(
+                status_code=403, detail="Administrative workout permissions required."
+            )
+        targets = {
+            (action.kind, action.planned_exercise_id)
+            for action in data.administrative_actions
+        }
+        if len(targets) != len(data.administrative_actions) or any(
+            not data.started_at <= action.decided_at <= data.finished_at
+            for action in data.administrative_actions
+        ):
+            raise HTTPException(
+                status_code=422, detail="Invalid administrative actions."
+            )
 
     if data.finished_at < data.started_at or data.finished_at > utc_now() + timedelta(
         minutes=5
@@ -223,7 +282,10 @@ def sync_session(
         )
     exercises = build_exercises(data, workout)
     completed = sum(exercise.is_complete for exercise in exercises)
-    if not exercises or 4 * completed < 3 * len(exercises):
+    strength_override = any(
+        action.kind == "strength_goal" for action in data.administrative_actions
+    )
+    if not exercises or (4 * completed >= 3 * len(exercises)) == strength_override:
         raise HTTPException(
             status_code=422,
             detail="At least 75% of strength exercises must be completed.",
@@ -241,6 +303,10 @@ def sync_session(
         timezone=data.timezone,
         plan_snapshot=plan.model_dump(mode="json"),
         request_fingerprint=digest,
+        administrative_actions=[
+            {**action.model_dump(mode="json"), "actor_id": str(user.id)}
+            for action in data.administrative_actions
+        ],
         planned_exercise_count=len(exercises),
         completed_exercise_count=completed,
         cardio_duration_seconds=data.cardio.duration_seconds if data.cardio else None,
@@ -251,6 +317,15 @@ def sync_session(
         proofs=proofs,
     )
     attach_existing_analyses(db, session)
+    for proof in proofs:
+        if session.proof_intervention(proof) in {
+            "accept_result",
+            "manual_approval",
+        } and proof.status not in {"rejected", "inconclusive"}:
+            raise HTTPException(
+                status_code=422,
+                detail="A definitive AI result is required for administrative review.",
+            )
     db.add(session)
     try:
         db.commit()

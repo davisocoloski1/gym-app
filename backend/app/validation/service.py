@@ -61,9 +61,43 @@ def target_criterion(metadata: PhotoMetadata, workout: WorkoutResponse) -> str:
         if workout.cardio is None:
             raise HTTPException(status_code=422, detail="Cardio was not planned.")
         exercise = workout.cardio.exercise
+    equipment = (exercise.equipment or "").casefold()
+    name = exercise.name.casefold()
+    if (
+        any(
+            term in f"{name} {equipment}"
+            for term in (
+                "peck deck",
+                "pec deck",
+                "pec fly",
+                "rear delt",
+                "crucifixo na máquina",
+                "crucifixo inverso",
+            )
+        )
+        and exercise.equipment_type == EquipmentType.MACHINE
+    ):
+        reverse = "inverso" in f"{name} {equipment}" or "rear delt" in name
+        function = (
+            "abertura horizontal dos braços (crucifixo inverso)"
+            if reverse
+            else "adução horizontal dos braços (crucifixo/voador)"
+        )
+        return (
+            f"Identifique máquina de {function} (Pec Fly/Rear Delt). "
+            "Aprove quando os braços/pegadores ficam abertos ao lado do assento "
+            "e permitem fechar ou abrir em arco horizontal, mesmo que parte fique "
+            "oculta. Aceite máquina dupla, pegadores ou apoios de cotovelo, torre, "
+            "anilhas ou resistência digital, de qualquer marca. "
+            "Reprove supino/chest press: alavancas de empurrar para frente ou para "
+            "cima, pegadores à frente do peito, sem arco lateral de crucifixo. "
+            "Se não der para distinguir os mecanismos pela imagem, inconclusivo."
+        )
     return (
         f"Imagem de aparelho ou material compatível com o exercício {exercise.name}. "
-        f"Equipamento esperado: {exercise.equipment or exercise.equipment_type}."
+        f"Equipamento esperado: {exercise.equipment or exercise.equipment_type}. "
+        "Considere a função e os componentes mecânicos; aceite modelos equivalentes "
+        "independentemente da marca, cor, geração ou logotipo."
     )
 
 
@@ -113,6 +147,10 @@ def validate_context(
         ):
             raise HTTPException(
                 status_code=409, detail="Photo is outside the finalized session."
+            )
+        if existing.proof_intervention(proof) == "waived":
+            raise HTTPException(
+                status_code=409, detail="Photo was administratively waived."
             )
     elif (
         db.scalar(

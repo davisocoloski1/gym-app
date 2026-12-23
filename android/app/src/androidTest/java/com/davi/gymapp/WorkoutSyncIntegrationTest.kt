@@ -19,6 +19,7 @@ import com.davi.gymapp.execution.data.PhotoMetadata
 import com.davi.gymapp.execution.data.PhotoProof
 import com.davi.gymapp.execution.data.ProofKind
 import com.davi.gymapp.execution.data.RecordedActivity
+import com.davi.gymapp.execution.data.AdministrativeDecision
 import com.davi.gymapp.execution.data.RecordedSet
 import com.davi.gymapp.execution.data.RemotePhoto
 import com.davi.gymapp.execution.data.RemoteSession
@@ -75,8 +76,10 @@ class WorkoutSyncIntegrationTest {
         val files = PhotoFiles(isolated)
         val dbName = "sync-test-$testId.db"
         val db = Room.databaseBuilder(context, ExecutionDatabase::class.java, dbName).build()
-        val clock = TestClock(Instant.now())
-        val account = Account("owner", "Teste", "owner@example.com", "user")
+        val zone = ZoneId.systemDefault()
+        val initial = Instant.now().atZone(zone).toLocalDate().atTime(2, 55).atZone(zone).toInstant()
+        val clock = TestClock(initial)
+        val account = Account("owner", "Teste", "owner@example.com", "admin")
         val sessionTokens = StoredSession("session", SessionTokens("access", "refresh", clock.millis() + 600_000, clock.millis() + 3_600_000), account)
         val store = object : SessionStore {
             private var current: StoredSession? = sessionTokens
@@ -101,7 +104,12 @@ class WorkoutSyncIntegrationTest {
         fun remoteSession(): RemoteSession {
             val record = requireNotNull(uploaded)
             val receipts = record.proofs.map { photoResults[it.id] ?: RemotePhoto(it.id, ValidationStatus.Pending) }
-            return RemoteSession(record.id, receipts.none { it.status == ValidationStatus.Pending }, "b", receipts)
+            val complete = record.proofs.zip(receipts).all { (proof, receipt) ->
+                receipt.status != ValidationStatus.Pending || record.administrativeActions.any {
+                    it.kind == proof.kind.name.lowercase() && it.plannedExerciseId == proof.plannedExerciseId && it.decision == AdministrativeDecision.Waived
+                }
+            }
+            return RemoteSession(record.id, complete, "b", receipts)
         }
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             if (!online) throw IOException("offline")
@@ -157,7 +165,7 @@ class WorkoutSyncIntegrationTest {
             repo.refreshPlan(account.id)
             online = false
             repo.start(account.id, "a")
-            repo.recordSet(account.id, "p", null, RecordedSet(8, "20"))
+            repo.recordSet(account.id, "p", null, RecordedSet(8, "20", true))
             val sessionId = repo.observe(account.id).first().active!!.id
             suspend fun capture(kind: ProofKind, exerciseId: String? = null): String {
                 val id = UUID.randomUUID().toString()
@@ -172,7 +180,7 @@ class WorkoutSyncIntegrationTest {
                 return id
             }
             val first = capture(ProofKind.Exercise, "p")
-            repo.recordSet(account.id, "p", null, RecordedSet(10, "21"))
+            repo.recordSet(account.id, "p", null, RecordedSet(10, "21", false))
             assertEquals(first, repo.observe(account.id).first().active!!.selectedPhoto(ProofKind.Exercise, "p")!!.proof.id)
             assertEquals(SyncResult.Retry, sync.sync(account.id))
             assertTrue(files.confirmed(sessionId, first).isFile)
@@ -184,7 +192,7 @@ class WorkoutSyncIntegrationTest {
             online = false
             val chosen = capture(ProofKind.Exercise, "p")
             clock.current = clock.current.plusSeconds(120)
-            repo.recordActivity(account.id, false, RecordedActivity(60, 100))
+            repo.recordActivity(account.id, false, RecordedActivity(39, 100))
             val cardioPhoto = capture(ProofKind.Cardio)
             val gym = capture(ProofKind.Gym)
             repo.finish(account.id)
@@ -202,6 +210,8 @@ class WorkoutSyncIntegrationTest {
 
             assertEquals(SyncResult.Retry, sync.sync(account.id))
             assertEquals(2, postCount)
+            assertEquals(listOf(true, false), uploaded!!.exercises.single().sets.map { it.weightPerSide })
+            assertEquals(RecordedActivity(39, 100), uploaded!!.cardio)
             assertEquals(1, cardioPosts)
             assertTrue(repo.sessionsForSync(account.id).single().remoteStored)
             assertTrue(files.confirmed(sessionId, cardioPhoto).exists())
@@ -219,6 +229,32 @@ class WorkoutSyncIntegrationTest {
             assertEquals("b", repo.cachedPlan(account.id)?.nextWorkoutId)
             assertFalse(files.confirmed(sessionId, cardioPhoto).exists())
             assertEquals(0, repo.observe("other").first().pendingCount)
+
+            // Advance across the daily cutoff without expiring the authenticated session.
+            clock.current = initial.plusSeconds(360)
+            firstPayload = null
+            online = false
+            repo.start(account.id, "b")
+            repo.recordSet(account.id, "p", null, RecordedSet(8, "20"))
+            val adminSessionId = repo.observe(account.id).first().active!!.id
+            val id = UUID.randomUUID().toString()
+            val raw = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            files.raw(adminSessionId, id).outputStream().use { raw.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            raw.recycle()
+            files.prepare(adminSessionId, id).recycle()
+            repo.recordProof(account.id, adminSessionId, PhotoProof(id, ProofKind.Exercise, "p", clock.instant().toString()))
+            repo.decideProof(account.id, ProofKind.Exercise, "p", AdministrativeDecision.Waived, "Sem análise")
+            repo.setCompletionExceptions(account.id, strength = false, cardio = true, waivePhotos = true, reason = null)
+            repo.finish(account.id)
+            assertTrue(files.confirmed(adminSessionId, id).exists())
+            online = true
+            assertEquals(SyncResult.Done, sync.sync(account.id))
+            assertEquals(3, postCount)
+            assertEquals(2, exercisePosts)
+            assertEquals(2, cardioPosts)
+            assertEquals(4, uploaded!!.administrativeActions.size)
+            assertTrue(repo.sessionsForSync(account.id).isEmpty())
+            assertFalse(files.confirmed(adminSessionId, id).exists())
         } finally {
             db.close()
             context.deleteDatabase(dbName)

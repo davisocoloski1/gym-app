@@ -28,6 +28,7 @@ data class SessionUpload(
     val cardio: RecordedActivity?,
     val warmup: RecordedActivity?,
     val proofs: List<PhotoProof>,
+    @SerialName("administrative_actions") val administrativeActions: List<AdministrativeAction> = emptyList(),
 ) {
     companion object {
         fun from(session: WorkoutSession) = SessionUpload(
@@ -35,6 +36,7 @@ data class SessionUpload(
             requireNotNull(session.finishedAt), session.timezone,
             session.workout.exercises.map { ExerciseResult(it.id, session.sets[it.id].orEmpty()) },
             session.cardio, session.warmup, session.selectedProofs,
+            session.administrativeActions.map { it.copy(actorId = null) },
         )
     }
 }

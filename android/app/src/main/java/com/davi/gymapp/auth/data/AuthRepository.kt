@@ -232,7 +232,7 @@ class AuthRepository
 
         private suspend fun usableTokenLocked(): String {
             val tokens = checkNotNull(checkSessionLocked().tokens)
-            return if (tokens.accessExpiresAt <= clock.millis()) refreshLocked() else tokens.accessToken
+            return if (checkSessionLocked().refreshStarted || tokens.accessExpiresAt <= clock.millis()) refreshLocked() else tokens.accessToken
         }
 
         private suspend fun tokenAfterUnauthorizedLocked(previous: String): String {
@@ -243,35 +243,32 @@ class AuthRepository
         private suspend fun refreshLocked(): String {
             val current = checkSessionLocked()
             val tokens = checkNotNull(current.tokens)
-            // A lost response or process interruption may have consumed the previous token.
-            // Once connectivity returns, require login instead of replaying that token.
-            if (current.refreshStarted) {
+            // Sessions interrupted by pre-1.1 clients have no recovery key.
+            if (current.refreshStarted && current.refreshRecoveryKey == null) {
                 authCall { gymApi.health() }
                 invalidateLocked(AuthIssue.RefreshUncertain)
                 throw AuthFailure(AuthIssue.RefreshUncertain)
             }
-            save(current.copy(refreshStarted = true))
-            val attempt = RefreshAttempt()
+            val recoveryKey = current.refreshRecoveryKey ?: (UUID.randomUUID().toString() + UUID.randomUUID().toString())
+            save(current.copy(refreshStarted = true, refreshRecoveryKey = recoveryKey))
             val response =
                 try {
-                    api.refresh(RefreshRequest(tokens.refreshToken), attempt)
+                    api.refresh(RefreshRequest(tokens.refreshToken, recoveryKey))
                 } catch (error: HttpException) {
                     when (error.code()) {
                         401 -> {
                             invalidateLocked()
                             throw AuthFailure(AuthIssue.SessionExpired)
                         }
-                        429 -> save(current)
                     }
                     throw error.toFailure()
                 } catch (_: IOException) {
-                    if (!attempt.requestStarted) save(current)
                     throw AuthFailure(AuthIssue.Connection)
                 } catch (_: SerializationException) {
                     throw AuthFailure(AuthIssue.Server)
                 }
             val replacement = response.toTokens()
-            save(current.copy(tokens = replacement, refreshStarted = false))
+            save(current.copy(tokens = replacement, refreshStarted = false, refreshRecoveryKey = null))
             return replacement.accessToken
         }
 

@@ -6,7 +6,6 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
-import retrofit2.http.Tag
 
 @Serializable
 data class Account(
@@ -32,6 +31,7 @@ data class Registration(
 @Serializable
 data class RefreshRequest(
     @SerialName("refresh_token") val refreshToken: String,
+    @SerialName("recovery_key") val recoveryKey: String? = null,
 )
 
 @Serializable
@@ -41,11 +41,6 @@ data class TokenResponse(
     @SerialName("expires_in") val expiresIn: Long,
     @SerialName("session_expires_at") val sessionExpiresAt: String,
 )
-
-class RefreshAttempt {
-    @Volatile
-    var requestStarted: Boolean = false
-}
 
 interface AuthApi {
     @POST("auth/register")
@@ -61,7 +56,6 @@ interface AuthApi {
     @POST("auth/refresh")
     suspend fun refresh(
         @Body request: RefreshRequest,
-        @Tag attempt: RefreshAttempt,
     ): TokenResponse
 
     @POST("auth/logout")

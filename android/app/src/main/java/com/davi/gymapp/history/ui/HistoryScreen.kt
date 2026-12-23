@@ -25,7 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.davi.gymapp.execution.data.ProofKind
+import com.davi.gymapp.execution.data.AdministrativeDecision
+import com.davi.gymapp.execution.data.ValidationStatus
+import com.davi.gymapp.execution.ui.loadModeLabel
 import com.davi.gymapp.history.data.BodyMeasurement
+import com.davi.gymapp.history.data.ExerciseHistoryEntry
+import com.davi.gymapp.history.data.HistoryProof
 import com.davi.gymapp.history.data.SessionDetail
 import com.davi.gymapp.history.data.SessionSummary
 import com.davi.gymapp.training.ui.TrainingError
@@ -82,6 +87,7 @@ private fun SessionCard(summary: SessionSummary, onClick: () -> Unit) {
             Text("Musculação: ${formatNumber(summary.strengthPercent)}% concluída")
             if (summary.cardioSeconds != null) Text("Cardio: ${elapsed(summary.cardioSeconds)} • ${summary.cardioMeters ?: 0} m")
             Text(summary.validation.label(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            if (summary.administrativeActions.isNotEmpty()) Text("Intervenções administrativas: ${summary.administrativeActions.size}")
             if (summary.localPending) Text("Sincronização pendente", style = MaterialTheme.typography.bodySmall)
             else if (!summary.syncComplete) Text("Processamento pendente", style = MaterialTheme.typography.bodySmall)
             summary.syncError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -106,10 +112,11 @@ private fun DetailScreen(state: HistoryUiState, viewModel: HistoryViewModel) {
                         Text("${result.sets.size}/${result.plannedSets} séries • ${if (result.complete) "Concluído" else "Incompleto"}")
                         planned?.let { Text("Planejamento: ${it.minReps}–${it.maxReps} repetições", style = MaterialTheme.typography.bodySmall) }
                         result.sets.sortedBy { it.position }.forEachIndexed { index, set ->
-                            Text("Série ${index + 1}${if (index >= result.plannedSets) " (extra)" else ""} • ${set.repetitions} reps • ${formatDecimal(set.weightKg)} kg")
+                            val load = "${formatDecimal(set.weightKg)} kg ${loadModeLabel(set.weightPerSide)}"
+                            Text("Série ${index + 1}${if (index >= result.plannedSets) " (extra)" else ""} • ${set.repetitions} reps • $load")
                         }
                         detail.proofs.find { it.kind == ProofKind.Exercise && it.plannedExerciseId == result.plannedExerciseId }?.let {
-                            Text("Foto: ${it.status.label()}", style = MaterialTheme.typography.labelLarge)
+                            Text("Foto: ${proofLabel(detail, it)}", style = MaterialTheme.typography.labelLarge)
                             it.reason?.takeIf(String::isNotBlank)?.let { reason -> Text(reason, style = MaterialTheme.typography.bodySmall) }
                         }
                         if (planned != null && result.sets.isNotEmpty()) TextButton(onClick = { viewModel.selectExercise(result.exerciseId, planned.exercise.name) }) { Text("Ver evolução do exercício") }
@@ -125,7 +132,7 @@ private fun DetailScreen(state: HistoryUiState, viewModel: HistoryViewModel) {
                             Text("${elapsed(seconds)} • ${detail.summary.cardioMeters ?: 0} m")
                             detail.workout.cardio?.let { planned -> Text("Meta: ${elapsed(planned.durationSeconds ?: 0)} • ${planned.distanceMeters ?: 0} m", style = MaterialTheme.typography.bodySmall) }
                             detail.proofs.find { it.kind == ProofKind.Cardio }?.let { proof ->
-                                Text("Foto: ${proof.status.label()}")
+                                Text("Foto: ${proofLabel(detail, proof)}")
                                 proof.reason?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             }
                         }
@@ -137,7 +144,7 @@ private fun DetailScreen(state: HistoryUiState, viewModel: HistoryViewModel) {
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
                             Text("Foto da academia", style = MaterialTheme.typography.titleMedium)
-                            Text(proof.status.label())
+                            Text(proofLabel(detail, proof))
                             proof.reason?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
@@ -145,6 +152,13 @@ private fun DetailScreen(state: HistoryUiState, viewModel: HistoryViewModel) {
             }
         }
     }
+}
+
+private fun proofLabel(detail: SessionDetail, proof: HistoryProof): String {
+    val waived = detail.summary.administrativeActions.any {
+        it.kind == proof.kind.name.lowercase() && it.plannedExerciseId == proof.plannedExerciseId && it.decision == AdministrativeDecision.Waived
+    }
+    return if (waived && proof.status == ValidationStatus.Pending) "Análise dispensada" else proof.status.label()
 }
 
 @Composable
@@ -160,6 +174,19 @@ private fun SessionHeader(detail: SessionDetail) {
         Text("Musculação: ${formatNumber(summary.strengthPercent)}%")
         summary.cardioPercent?.let { Text("Cardio: ${formatNumber(it)}%") }
         Text(summary.validation.label(), color = MaterialTheme.colorScheme.primary)
+        summary.administrativeActions.forEach { action ->
+            val target = when (action.kind) {
+                "exercise" -> detail.workout.exercises.find { it.id == action.plannedExerciseId }?.exercise?.name ?: "Exercício"
+                "cardio" -> "Foto do cardio"
+                "gym" -> "Foto da academia"
+                "strength_goal" -> "Meta de musculação"
+                "cardio_goal" -> "Meta de cardio"
+                else -> action.kind
+            }
+            Text("$target • ${action.decision.label}")
+            Text("${formatInstant(action.decidedAt, zone)} • Conta proprietária", style = MaterialTheme.typography.bodySmall)
+            action.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
         if (summary.localPending || !summary.syncComplete) Text("Sincronização pendente", style = MaterialTheme.typography.bodySmall)
         summary.syncError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
@@ -193,11 +220,21 @@ private fun ExerciseTab(state: HistoryUiState, viewModel: HistoryViewModel) {
                 TextButton(onClick = { viewModel.loadExercise() }) { Text("Atualizar") }
             }
             val entries = state.exerciseEntries
-            fun points(value: (com.davi.gymapp.history.data.ExerciseHistoryEntry) -> Double) = entries.map {
+            fun points(value: (ExerciseHistoryEntry) -> Double) = entries.map {
                 TrendPoint(Instant.parse(it.startedAt).toEpochMilli(), it.trainingDate, value(it))
             }
             if (entries.isNotEmpty()) {
-                item { TrendChart("Carga máxima", "kg", points { it.maxWeightKg.toDouble() }) }
+                val loadModes = listOf<Pair<String, (ExerciseHistoryEntry) -> String?>>(
+                    "Carga máxima total" to { it.maxTotalWeightKg },
+                    "Carga máxima por lado" to { it.maxPerSideWeightKg },
+                    "Carga máxima (modalidade desconhecida)" to { it.unknownWeightKg },
+                )
+                loadModes.forEach { (title, value) ->
+                    val values = entries.mapNotNull { entry ->
+                        value(entry)?.toDoubleOrNull()?.let { TrendPoint(Instant.parse(entry.startedAt).toEpochMilli(), entry.trainingDate, it) }
+                    }
+                    if (values.isNotEmpty()) item { TrendChart(title, "kg", values) }
+                }
                 item { TrendChart("Séries realizadas", "séries", points { it.setCount.toDouble() }) }
                 item { TrendChart("Total de repetições", "reps", points { it.totalRepetitions.toDouble() }) }
             } else if (state.exercisePage.attempted && state.exercisePage.error == null && !state.exercisePage.loading) item { Text("Sem registros no período.") }
@@ -205,7 +242,10 @@ private fun ExerciseTab(state: HistoryUiState, viewModel: HistoryViewModel) {
                 OutlinedCard(onClick = { viewModel.openSession(entry.sessionId) }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(formatDate(entry.trainingDate), style = MaterialTheme.typography.titleMedium)
-                        Text("${formatDecimal(entry.maxWeightKg)} kg • ${entry.setCount} séries • ${entry.totalRepetitions} repetições")
+                        entry.maxTotalWeightKg?.let { Text("${formatDecimal(it)} kg total") }
+                        entry.maxPerSideWeightKg?.let { Text("${formatDecimal(it)} kg por lado") }
+                        entry.unknownWeightKg?.let { Text("${formatDecimal(it)} kg (modalidade desconhecida)") }
+                        Text("${entry.setCount} séries • ${entry.totalRepetitions} repetições")
                         Text(entry.validation.label(), style = MaterialTheme.typography.bodySmall)
                         if (entry.localPending) Text("Sincronização pendente", style = MaterialTheme.typography.bodySmall)
                     }

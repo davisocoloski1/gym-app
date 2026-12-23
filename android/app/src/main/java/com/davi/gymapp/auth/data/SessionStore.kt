@@ -35,6 +35,7 @@ data class StoredSession(
     val account: Account? = null,
     val previousUserId: String? = null,
     val refreshStarted: Boolean = false,
+    val refreshRecoveryKey: String? = null,
 )
 
 interface SessionStore {

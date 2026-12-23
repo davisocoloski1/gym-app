@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -23,6 +23,7 @@ class SetResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
     repetitions: PositiveInt
     weight_kg: Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=3)]
+    weight_per_side: bool | None = None
 
     @field_validator("weight_kg")
     @classmethod
@@ -46,6 +47,34 @@ class ProofKind(StrEnum):
     EXERCISE = "exercise"
     CARDIO = "cardio"
     GYM = "gym"
+
+
+class AdministrativeAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["exercise", "cardio", "gym", "strength_goal", "cardio_goal"]
+    planned_exercise_id: UUID | None = None
+    decision: Literal["waived", "accept_result", "manual_approval", "incomplete"]
+    decided_at: AwareDatetime
+    reason: Annotated[str | None, Field(max_length=300)] = None
+
+    @field_validator("decided_at")
+    @classmethod
+    def to_utc(cls, value: datetime) -> datetime:
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "AdministrativeAction":
+        if (self.kind == "exercise") != (self.planned_exercise_id is not None):
+            raise ValueError("Invalid administrative target.")
+        if (self.kind in {"strength_goal", "cardio_goal"}) != (
+            self.decision == "incomplete"
+        ):
+            raise ValueError("Invalid administrative decision.")
+        return self
+
+
+class AdministrativeActionResponse(AdministrativeAction):
+    actor_id: UUID
 
 
 class ProofCapture(BaseModel):
@@ -73,6 +102,7 @@ class SessionSync(BaseModel):
     cardio: ActivityResult | None = None
     warmup: ActivityResult | None = None
     proofs: list[ProofCapture]
+    administrative_actions: list[AdministrativeAction] = Field(default_factory=list)
 
     @field_validator("started_at", "finished_at")
     @classmethod
@@ -126,6 +156,9 @@ class SessionResponse(BaseModel):
     sync_complete: bool
     exercises: list[SessionExerciseResponse]
     proofs: list[ProofResponse]
+    administrative_actions: list[AdministrativeActionResponse] = Field(
+        default_factory=list
+    )
     next_workout_id: UUID | None = None
 
 
@@ -164,6 +197,9 @@ class SessionHistoryItem(BaseModel):
     cardio_distance_meters: int | None
     validation_status: str
     sync_complete: bool
+    administrative_actions: list[AdministrativeActionResponse] = Field(
+        default_factory=list
+    )
 
 
 class ExerciseHistoryItem(BaseModel):
@@ -175,3 +211,6 @@ class ExerciseHistoryItem(BaseModel):
     set_count: int
     total_repetitions: int
     max_weight_kg: Decimal
+    max_total_weight_kg: Decimal | None = None
+    max_per_side_weight_kg: Decimal | None = None
+    max_unknown_weight_kg: Decimal | None = None

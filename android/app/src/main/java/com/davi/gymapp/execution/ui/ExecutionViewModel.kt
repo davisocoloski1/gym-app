@@ -3,6 +3,8 @@ package com.davi.gymapp.execution.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.davi.gymapp.execution.data.ExecutionFailure
+import com.davi.gymapp.execution.data.AdministrativeDecision
+import com.davi.gymapp.execution.data.ProofKind
 import com.davi.gymapp.execution.data.ExecutionOverview
 import com.davi.gymapp.execution.data.ExecutionRepository
 import com.davi.gymapp.execution.data.PhotoFiles
@@ -155,6 +157,25 @@ class ExecutionViewModel @Inject constructor(
         repository.finish(accountId, waitForOnline = sync.hasNetwork())
         sync.request(accountId)
         onFinished()
+    }
+
+    fun setAdministrativeMode(accountId: String, enabled: Boolean) = action(accountId) {
+        repository.setAdministrativeMode(accountId, enabled)
+        sync.request(accountId)
+    }
+
+    fun decideProof(accountId: String, kind: ProofKind, id: String?, decision: AdministrativeDecision?, reason: String?) = action(accountId) {
+        repository.decideProof(accountId, kind, id, decision, reason)
+        sync.request(accountId)
+    }
+
+    fun completionExceptions(accountId: String, strength: Boolean, cardio: Boolean, waivePhotos: Boolean, reason: String?, onFinished: () -> Unit) = action(accountId) {
+        repository.setCompletionExceptions(accountId, strength, cardio, waivePhotos, reason)
+        if (waivePhotos) {
+            repository.finish(accountId, waitForOnline = sync.hasNetwork())
+            sync.request(accountId)
+            onFinished()
+        }
     }
 
     fun cancel(accountId: String, onCancelled: () -> Unit) = action(accountId) {

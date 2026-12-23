@@ -50,6 +50,9 @@ class RegisterRequest(Credentials):
 
 class RefreshRequest(BaseModel):
     refresh_token: Annotated[SecretStr, Field(min_length=1, max_length=256)]
+    recovery_key: Annotated[SecretStr, Field(min_length=64, max_length=128)] | None = (
+        None
+    )
 
 
 class TokenResponse(BaseModel):

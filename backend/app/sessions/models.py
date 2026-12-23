@@ -28,12 +28,13 @@ class WorkoutSession(Base):
         ),
         CheckConstraint("finished_at >= started_at", name="ck_sessions_time_order"),
         CheckConstraint(
-            "validation_status IN ('pending', 'approved', 'inconclusive', 'rejected')",
+            "validation_status IN ('pending', 'approved', 'inconclusive', "
+            "'rejected', 'administrative')",
             name="ck_sessions_validation_status",
         ),
         CheckConstraint(
             "(cardio_duration_seconds IS NULL AND cardio_distance_meters IS NULL) "
-            "OR (cardio_duration_seconds > 0 AND cardio_distance_meters > 0 "
+            "OR (cardio_duration_seconds > 0 AND cardio_distance_meters >= 0 "
             "AND cardio_duration_seconds IS NOT NULL "
             "AND cardio_distance_meters IS NOT NULL)",
             name="ck_sessions_cardio",
@@ -63,6 +64,9 @@ class WorkoutSession(Base):
     timezone: Mapped[str] = mapped_column(String(100))
     plan_snapshot: Mapped[dict] = mapped_column(JSONB)
     request_fingerprint: Mapped[str] = mapped_column(String(64))
+    administrative_actions: Mapped[list[dict]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
     planned_exercise_count: Mapped[int]
     completed_exercise_count: Mapped[int]
     cardio_duration_seconds: Mapped[int | None]
@@ -85,12 +89,40 @@ class WorkoutSession(Base):
 
     @property
     def cardio_completion_percent(self) -> float | None:
+        if any(
+            action["kind"] == "cardio_goal"
+            for action in (self.administrative_actions or [])
+        ):
+            workout = next(
+                item
+                for item in self.plan_snapshot["workouts"]
+                if item["id"] == str(self.workout_id)
+            )
+            target = workout["cardio"]
+            return round(
+                100
+                * min(
+                    (self.cardio_duration_seconds or 0) / target["duration_seconds"],
+                    (self.cardio_distance_meters or 0) / target["distance_meters"],
+                    1,
+                ),
+                2,
+            )
         return 100.0 if self.cardio_duration_seconds is not None else None
+
+    def proof_intervention(self, proof: "SessionPhotoProof") -> str | None:
+        for action in self.administrative_actions or []:
+            if action["kind"] == proof.kind and action["planned_exercise_id"] == (
+                str(proof.planned_exercise_id) if proof.planned_exercise_id else None
+            ):
+                return action["decision"]
+        return None
 
     @property
     def sync_complete(self) -> bool:
-        return bool(self.proofs) and all(
-            proof.status != "pending" for proof in self.proofs
+        return bool(self.proofs or self.administrative_actions) and all(
+            proof.status != "pending" or self.proof_intervention(proof) == "waived"
+            for proof in self.proofs
         )
 
 
@@ -136,6 +168,7 @@ class SessionSet(Base):
     position: Mapped[int]
     repetitions: Mapped[int]
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(10, 3))
+    weight_per_side: Mapped[bool | None]
 
 
 class SessionPhotoProof(Base):

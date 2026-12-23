@@ -57,9 +57,11 @@ class WorkoutSyncRepository @Inject constructor(
             if (!ownsSession(accountId)) return@withLock SyncResult.AuthenticationRequired
             if (session.finishedAt != null && (!session.remoteStored || session.syncBlocked)) continue
             val selectedIds = session.selectedProofs.map { it.id }.toSet()
-            val pending = session.captures.filter { it.proof.id in selectedIds && it.status == ValidationStatus.Pending && !it.blocked }
+            val pending = session.captures.filter { session.needsAnalysis(it.proof) && it.proof.id in selectedIds && it.status == ValidationStatus.Pending && !it.blocked }
             for (photo in pending) {
                 if (!ownsSession(accountId)) return@withLock SyncResult.AuthenticationRequired
+                val latest = execution.sessionsForSync(accountId).find { it.id == session.id } ?: break
+                if (!latest.needsAnalysis(photo.proof) || latest.selectedProofs.none { it.id == photo.proof.id }) continue
                 if (photo.retryAt > clock.millis()) {
                     retry = true
                     continue
@@ -137,7 +139,9 @@ class WorkoutSyncRepository @Inject constructor(
 
     private suspend fun applyRemoteSession(session: WorkoutSession, remote: RemoteSession) {
         if (remote.id != session.id || remote.proofs.map { it.id }.toSet() != session.selectedProofs.map { it.id }.toSet() ||
-            (remote.syncComplete && remote.proofs.any { it.status == ValidationStatus.Pending })) throw IOException("Unexpected session acknowledgement")
+            (remote.syncComplete && remote.proofs.any { receipt ->
+                receipt.status == ValidationStatus.Pending && session.selectedProofs.any { it.id == receipt.id && session.needsAnalysis(it) }
+            })) throw IOException("Unexpected session acknowledgement")
         execution.updateForSync(session.accountId, session.id) { it.copy(remoteStored = true, syncError = null, syncBlocked = false) }
         remote.proofs.filter { it.status != ValidationStatus.Pending }.forEach { storePhoto(session, it, 0) }
     }
@@ -160,7 +164,8 @@ class WorkoutSyncRepository @Inject constructor(
         }
         is MissingPhoto -> SyncFailure("Arquivo da fotografia indisponível. Verifique a comprovação.", false)
         is HttpException -> when (error.code()) {
-            401, 403 -> SyncFailure("Entre novamente para sincronizar.", false, authentication = true)
+            401 -> SyncFailure("Entre novamente para sincronizar.", false, authentication = true)
+            403 -> SyncFailure("O servidor não autorizou a intervenção administrativa. Os registros locais foram preservados.", false)
             409 -> SyncFailure("Conflito com o registro no servidor. Os dados locais foram preservados.", false)
             429 -> {
                 val after = error.response()?.headers()?.get("Retry-After")

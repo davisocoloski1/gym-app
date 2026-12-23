@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from secrets import token_hex
 
 import pytest
 from sqlalchemy import select, update
@@ -64,6 +65,48 @@ def test_rotation_replay_and_session_isolation(auth_client) -> None:
         client.post("/api/v1/auth/logout", headers=bearer(separate)).status_code == 204
     )
     assert client.get("/api/v1/users/me", headers=bearer(separate)).status_code == 401
+
+
+def test_refresh_response_loss_recovers_same_rotation(auth_client) -> None:
+    client, db = auth_client
+    initial = login(client, register(client))
+    payload = {"refresh_token": initial["refresh_token"], "recovery_key": token_hex(32)}
+    first = client.post("/api/v1/auth/refresh", json=payload)
+    assert first.status_code == 200
+    recovered = client.post("/api/v1/auth/refresh", json=payload)
+    assert recovered.status_code == 200
+    assert recovered.json()["refresh_token"] == first.json()["refresh_token"]
+    assert recovered.json()["session_expires_at"] == initial["session_expires_at"]
+    _, session_id = decode_access_token(initial["access_token"])
+    assert (
+        len(
+            list(
+                db.scalars(
+                    select(RefreshToken).where(RefreshToken.session_id == session_id)
+                )
+            )
+        )
+        == 2
+    )
+    next_payload = {
+        "refresh_token": recovered.json()["refresh_token"],
+        "recovery_key": token_hex(32),
+    }
+    latest = client.post("/api/v1/auth/refresh", json=next_payload)
+    assert latest.status_code == 200
+    assert client.post("/api/v1/auth/refresh", json=payload).status_code == 401
+    assert (
+        client.get("/api/v1/users/me", headers=bearer(latest.json())).status_code == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/refresh", json={**next_payload, "recovery_key": token_hex(32)}
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get("/api/v1/users/me", headers=bearer(latest.json())).status_code == 401
+    )
 
 
 def test_expired_session_cannot_refresh(auth_client) -> None:

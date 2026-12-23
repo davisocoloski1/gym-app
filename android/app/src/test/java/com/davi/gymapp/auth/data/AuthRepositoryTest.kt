@@ -70,13 +70,17 @@ class AuthRepositoryTest {
             repository.restore()
             assertEquals("account-1", signedIn().account.id)
             assertTrue(store.session!!.refreshStarted)
-            // A lost refresh response cannot be safely retried with the same token.
-            server.enqueue(MockResponse().setBody("""{"status":"ok"}"""))
+            assertNotNull(store.session!!.refreshRecoveryKey)
+            server.enqueue(tokensResponse("2"))
+            server.enqueue(accountResponse())
+            repository = createRepository()
             repository.restore()
-            assertEquals(AuthIssue.RefreshUncertain, (repository.state.value as AuthState.SignedOut).issue)
-            assertNull(store.session?.tokens)
-            assertEquals("account-1", store.session?.previousUserId)
-            assertEquals(4, server.requestCount)
+            assertEquals("account-1", signedIn().account.id)
+            assertEquals("refresh-2", store.session?.tokens?.refreshToken)
+            assertNull(store.session?.refreshRecoveryKey)
+            val requests = List(server.requestCount) { server.takeRequest() }.filter { it.path == "/api/v1/auth/refresh" }
+            assertEquals(2, requests.size)
+            assertEquals(requests[0].body.readUtf8(), requests[1].body.readUtf8())
         }
 
     @Test
@@ -87,7 +91,7 @@ class AuthRepositoryTest {
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
             repository.restore()
             assertEquals("account-1", signedIn().account.id)
-            assertFalse(store.session!!.refreshStarted)
+            assertTrue(store.session!!.refreshStarted)
             assertEquals("refresh-1", store.session?.tokens?.refreshToken)
             server.enqueue(tokensResponse("2"))
             server.enqueue(accountResponse())
@@ -116,7 +120,7 @@ class AuthRepositoryTest {
                 )
             offlineRepository.restore()
             assertTrue(offlineRepository.state.value is AuthState.SignedIn)
-            assertFalse(store.session!!.refreshStarted)
+            assertTrue(store.session!!.refreshStarted)
             assertEquals("refresh-1", store.session?.tokens?.refreshToken)
 
             server.enqueue(tokensResponse("2"))

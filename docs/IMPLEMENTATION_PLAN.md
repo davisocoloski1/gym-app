@@ -253,6 +253,10 @@ Decisões aprovadas:
 
 **Resultado final da disponibilização para uso pessoal:** as 87 ilustrações licenciadas foram integradas ao catálogo e publicadas em desenvolvimento e produção. O APK 0.1.0 foi gerado e assinado com chave de distribuição própria, com verificação de assinatura, alinhamento, versão, URL de produção e recursos internos. O teste em aparelho físico será realizado pelo próprio usuário após a entrega, por sua decisão. Consulte o [progresso](PROGRESS.md) e os [créditos das ilustrações](EXERCISE_IMAGES.md).
 
+## Atualização 1.1
+
+Roteiro definido após o primeiro uso do APK 0.1.0 em duas etapas. A etapa 1 abrange critérios de compatibilidade fotográfica entre fabricantes, modalidade de carga por série e conclusão compensada do cardio. A etapa 2 abrange a recuperação idempotente da renovação de sessão e a ampliação das permissões administrativas aprovadas, incluindo dispensa de provas e metas físicas. Ambas foram implementadas em desenvolvimento com migrations `0008` e `0009`. O código de versão da distribuição é `2` e sua identificação `1.1`. Consulte as decisões e resultados em [FIRST_USE_FEEDBACK.md](FIRST_USE_FEEDBACK.md) e os resultados de código, testes e migrations em [PROGRESS.md](PROGRESS.md).
+
 ## Fluxo de trabalho
 
 - Cada etapa inclui código, testes e migrations do Alembic quando houver mudanças estruturais.

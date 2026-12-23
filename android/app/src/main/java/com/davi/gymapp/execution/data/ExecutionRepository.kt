@@ -27,6 +27,7 @@ data class ExecutionOverview(
     val pendingCount: Int = 0,
     val synchronizedDays: Set<String> = emptySet(),
     val pendingSessions: List<PendingWorkout> = emptyList(),
+    val canAdminister: Boolean = false,
 )
 
 data class PendingWorkout(val name: String, val date: String, val error: String?, val uploaded: Boolean)
@@ -43,10 +44,12 @@ class ExecutionRepository @Inject constructor(
     private val dao = database.executionDao()
     private val mutex = Mutex()
 
-    fun observe(accountId: String) = combine(dao.observeSessions(accountId), dao.observeCompletedDays(accountId)) { sessions, remote ->
+    fun observe(accountId: String) = combine(dao.observeSessions(accountId), dao.observeCompletedDays(accountId), auth.state) { sessions, remote, authState ->
         val finished = sessions.filter { it.finishedAt != null }
+        val active = sessions.firstOrNull { it.finishedAt == null }?.decode()
         ExecutionOverview(
-            active = sessions.firstOrNull { it.finishedAt == null }?.decode(),
+            active = active,
+            canAdminister = active != null && canAdminister(active, authState),
             completedDays = finished.map { it.trainingDate }.toSet() + remote.map { it.trainingDate },
             pendingCount = finished.size,
             synchronizedDays = remote.map { it.trainingDate }.toSet() - finished.map { it.trainingDate }.toSet(),
@@ -119,6 +122,7 @@ class ExecutionRepository @Inject constructor(
                 trainingDate = date,
                 restSetsSeconds = workout.restSets,
                 restExercisesSeconds = workout.restExercises,
+                administratorAtStart = (auth.state.value as? AuthState.SignedIn)?.account?.role == "admin",
             )
             dao.insertSession(session.entity())
         }
@@ -166,7 +170,7 @@ class ExecutionRepository @Inject constructor(
             }
             session.copy(warmup = value)
         } else {
-            if (session.workout.cardio == null || (value != null && (!session.strengthComplete || value.distanceMeters == null))) {
+            if (session.workout.cardio == null || (value != null && ((!session.strengthGoalAccepted && !canAdminister(session)) || value.distanceMeters == null))) {
                 throw ExecutionFailure("Registre o cardio após atingir 75% da musculação e informe a distância.")
             }
             session.copy(cardio = value)
@@ -206,18 +210,65 @@ class ExecutionRepository @Inject constructor(
         if (session.rest?.deadlineMillis != null) saveChanged(session, session.copy(rest = session.rest.pause(clock.millis())))
     }
 
+    suspend fun setAdministrativeMode(accountId: String, enabled: Boolean) = change(accountId) { session ->
+        requireAdministrator(session)
+        session.copy(administrativeMode = enabled, administratorAtStart = true)
+    }
+
+    suspend fun decideProof(accountId: String, kind: ProofKind, exerciseId: String?, decision: AdministrativeDecision?, reason: String?) = change(accountId) { session ->
+        requireAdministrator(session)
+        if ((kind to exerciseId) !in session.requiredProofs || decision == AdministrativeDecision.Incomplete) throw ExecutionFailure("Comprovação indisponível.")
+        if (decision in setOf(AdministrativeDecision.ManualApproval, AdministrativeDecision.AcceptResult) &&
+            session.selectedPhoto(kind, exerciseId)?.status !in setOf(ValidationStatus.Rejected, ValidationStatus.Inconclusive)) {
+            throw ExecutionFailure("Aguarde um resultado definitivo da IA.")
+        }
+        val actions = session.administrativeActions.filterNot { it.kind == kind.name.lowercase() && it.plannedExerciseId == exerciseId }
+        session.copy(administrativeActions = actions + listOfNotNull(decision?.let { action(kind.name.lowercase(), exerciseId, it, reason) }), administratorAtStart = true)
+    }
+
+    suspend fun setCompletionExceptions(accountId: String, strength: Boolean, cardio: Boolean, waivePhotos: Boolean, reason: String?) = change(accountId) { session ->
+        requireAdministrator(session)
+        val actions = session.administrativeActions.filterNot { it.kind in setOf("strength_goal", "cardio_goal") }.toMutableList()
+        if (strength && !session.strengthComplete) actions += action("strength_goal", null, AdministrativeDecision.Incomplete, reason)
+        if (cardio && !session.cardioComplete) actions += action("cardio_goal", null, AdministrativeDecision.Incomplete, reason)
+        if (waivePhotos) {
+            session.requiredProofs.forEach { (kind, id) ->
+                if (session.selectedPhoto(kind, id)?.status != ValidationStatus.Approved && session.intervention(kind, id) == null) {
+                    actions += action(kind.name.lowercase(), id, AdministrativeDecision.Waived, reason)
+                }
+            }
+        }
+        session.copy(administrativeActions = actions, administratorAtStart = true)
+    }
+
+    private fun action(kind: String, id: String?, decision: AdministrativeDecision, reason: String?, at: Instant = clock.instant()) =
+        AdministrativeAction(kind, id, decision, at.toString(), reason?.trim()?.takeIf { it.isNotEmpty() }?.take(300))
+
     suspend fun finish(accountId: String, waitForOnline: Boolean = false) = withContext(Dispatchers.IO) {
         change(accountId) { session ->
             val now = clock.instant()
+            if (session.administrativeMode || session.administrativeActions.isNotEmpty()) requireAdministrator(session)
             if (!session.recordingValidAt(now)) throw ExecutionFailure("Conclua as metas e as comprovações obrigatórias.")
             if (waitForOnline && auth.state.value is AuthState.SignedIn && session.awaitingInitialAnalysis) {
                 throw ExecutionFailure("Aguarde a primeira análise das fotografias.")
             }
             val selectedIds = session.selectedProofs.map { it.id }.toSet()
-            if (session.captures.any { it.proof.id in selectedIds && it.status == ValidationStatus.Pending && !photos.confirmed(session.id, it.proof.id).isFile }) {
+            if (session.captures.any { session.needsAnalysis(it.proof) && it.proof.id in selectedIds && it.status == ValidationStatus.Pending && !photos.confirmed(session.id, it.proof.id).isFile }) {
                 throw ExecutionFailure("Há uma fotografia pendente sem arquivo. Tente sincronizá-la ou capture novamente.")
             }
-            session.copy(finishedAt = now.toString(), rest = null, proofs = session.selectedProofs)
+            val actions = session.administrativeActions.filter { item ->
+                when (item.kind) {
+                    "strength_goal" -> !session.strengthComplete
+                    "cardio_goal" -> !session.cardioComplete
+                    else -> session.requiredProofs.any { (kind, id) -> kind.name.lowercase() == item.kind && id == item.plannedExerciseId }
+                }
+            }.toMutableList()
+            if (session.administrativeMode) session.requiredProofs.forEach { (kind, id) ->
+                if (session.selectedPhoto(kind, id)?.status != ValidationStatus.Approved && session.intervention(kind, id) == null) {
+                    actions += action(kind.name.lowercase(), id, AdministrativeDecision.Waived, null, now)
+                }
+            }
+            session.copy(finishedAt = now.toString(), rest = null, proofs = session.selectedProofs, administrativeActions = actions)
         }
     }
 
@@ -364,6 +415,16 @@ class ExecutionRepository @Inject constructor(
     }
 
     private fun WorkoutSessionEntity.decode(): WorkoutSession = networkJson.decodeFromString(payload)
+
+    private fun canAdminister(session: WorkoutSession, state: AuthState = auth.state.value): Boolean = when (state) {
+        is AuthState.SignedIn -> state.account.id == session.accountId && state.account.role == "admin"
+        is AuthState.SignedOut -> state.previousUserId == session.accountId && session.administratorAtStart
+        AuthState.Loading -> false
+    }
+
+    private fun requireAdministrator(session: WorkoutSession) {
+        if (!canAdminister(session)) throw ExecutionFailure("Esta ação requer uma conta administrativa.")
+    }
 
     private fun WorkoutSession.entity() = WorkoutSessionEntity(
         id, accountId, plan.id, trainingDate, Instant.parse(startedAt).toEpochMilli(),

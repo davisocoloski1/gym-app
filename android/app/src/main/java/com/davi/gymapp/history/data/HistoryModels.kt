@@ -1,6 +1,7 @@
 package com.davi.gymapp.history.data
 
 import com.davi.gymapp.execution.data.ValidationStatus
+import com.davi.gymapp.execution.data.AdministrativeDecision
 import com.davi.gymapp.execution.data.WorkoutSession
 import com.davi.gymapp.training.data.Workout
 import java.math.BigDecimal
@@ -28,28 +29,35 @@ data class SessionDetail(
 )
 
 fun WorkoutSession.historySummary(): SessionSummary {
-    val statuses = requiredProofs.map { (kind, exercise) -> selectedPhoto(kind, exercise)?.status ?: ValidationStatus.Pending }
+    val statuses = requiredProofs.filterNot { (kind, exercise) -> intervention(kind, exercise)?.decision in setOf(AdministrativeDecision.Waived, AdministrativeDecision.ManualApproval) }
+        .map { (kind, exercise) -> selectedPhoto(kind, exercise)?.status ?: ValidationStatus.Pending }
     val validation = when {
         ValidationStatus.Pending in statuses -> ValidationStatus.Pending
         ValidationStatus.Rejected in statuses -> ValidationStatus.Rejected
         ValidationStatus.Inconclusive in statuses -> ValidationStatus.Inconclusive
+        administrativeActions.isNotEmpty() -> ValidationStatus.Administrative
         else -> ValidationStatus.Approved
     }
     val actual = cardio
     val target = workout.cardio
     val cardioPercent = if (target != null && actual != null) {
-        minOf(actual.durationSeconds.toDouble() / (target.durationSeconds ?: 1), (actual.distanceMeters ?: 0).toDouble() / (target.distanceMeters ?: 1), 1.0) * 100
-    } else null
+        if (cardioComplete) {
+            100.0
+        } else {
+            minOf(actual.durationSeconds.toDouble() / (target.durationSeconds ?: 1),
+                (actual.distanceMeters ?: 0).toDouble() / (target.distanceMeters ?: 1), 1.0) * 100
+        }
+    } else if (target != null && administrativeActions.any { it.kind == "cardio_goal" }) 0.0 else null
     return SessionSummary(id, plan.name, workout.name, startedAt, requireNotNull(finishedAt), trainingDate, timezone,
         if (workout.exercises.isEmpty()) 0.0 else completedExercises * 100.0 / workout.exercises.size,
-        cardioPercent, cardio?.durationSeconds, cardio?.distanceMeters, validation, false, true, syncError)
+        cardioPercent, cardio?.durationSeconds, cardio?.distanceMeters, validation, false, true, syncError, administrativeActions)
 }
 
 fun WorkoutSession.historyDetail(): SessionDetail = SessionDetail(
     historySummary(), workout,
     workout.exercises.map { planned ->
         HistoryExercise(planned.id, planned.exercise.id, planned.position, planned.sets ?: 0, isExerciseComplete(planned.id),
-            sets[planned.id].orEmpty().mapIndexed { index, item -> HistorySet(index, item.repetitions, item.weightKg) })
+            sets[planned.id].orEmpty().mapIndexed { index, item -> HistorySet(index, item.repetitions, item.weightKg, item.weightPerSide) })
     },
     selectedProofs.map { proof ->
         val capture = captures.find { it.proof.id == proof.id }
@@ -60,7 +68,7 @@ fun WorkoutSession.historyDetail(): SessionDetail = SessionDetail(
 fun RemoteSessionDetail.toDetail(): SessionDetail {
     val workout = plan.workouts.first { it.id == workoutId }
     return SessionDetail(SessionSummary(id, plan.name, workout.name, startedAt, finishedAt, trainingDate, timezone,
-        strengthPercent, cardioPercent, cardioSeconds, cardioMeters, validation, syncComplete), workout, exercises, proofs, warmupSeconds, warmupMeters)
+        strengthPercent, cardioPercent, cardioSeconds, cardioMeters, validation, syncComplete, administrativeActions = administrativeActions), workout, exercises, proofs, warmupSeconds, warmupMeters)
 }
 
 fun mergeSessions(remote: List<SessionSummary>, pending: List<WorkoutSession>, period: HistoryPeriod): List<SessionSummary> {
@@ -76,8 +84,11 @@ fun mergeSessions(remote: List<SessionSummary>, pending: List<WorkoutSession>, p
 fun WorkoutSession.exerciseHistory(exerciseId: String): ExerciseHistoryEntry? {
     val recordedSets = workout.exercises.filter { it.exercise.id == exerciseId }.flatMap { sets[it.id].orEmpty() }
     if (recordedSets.isEmpty()) return null
+    fun maxWeight(perSide: Boolean?) = recordedSets.filter { it.weightPerSide == perSide }
+        .maxOfOrNull { it.weightKg.toBigDecimal() }?.toPlainString()
     return ExerciseHistoryEntry(id, trainingDate, startedAt, historySummary().validation, recordedSets.size.toLong(),
-        recordedSets.sumOf { it.repetitions.toLong() }, recordedSets.maxOf { it.weightKg.toBigDecimal() }.toPlainString(), true)
+        recordedSets.sumOf { it.repetitions.toLong() }, recordedSets.maxOf { it.weightKg.toBigDecimal() }.toPlainString(), true,
+        maxTotalWeightKg = maxWeight(false), maxPerSideWeightKg = maxWeight(true), maxUnknownWeightKg = maxWeight(null))
 }
 
 fun mergeExerciseHistory(remote: List<ExerciseHistoryEntry>, pending: List<WorkoutSession>, exerciseId: String, period: HistoryPeriod): List<ExerciseHistoryEntry> {

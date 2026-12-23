@@ -18,6 +18,9 @@ import com.davi.gymapp.execution.data.PhotoProof
 import com.davi.gymapp.execution.data.PhotoFiles
 import com.davi.gymapp.execution.data.ProofKind
 import com.davi.gymapp.execution.data.RecordedSet
+import com.davi.gymapp.execution.data.RecordedActivity
+import com.davi.gymapp.execution.data.AdministrativeDecision
+import com.davi.gymapp.execution.data.SessionUpload
 import com.davi.gymapp.execution.data.RestAlarm
 import com.davi.gymapp.training.data.Cardio
 import com.davi.gymapp.training.data.EquipmentType
@@ -59,7 +62,7 @@ class ExecutionPersistenceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "test-execution-${UUID.randomUUID()}.db"
         val clock = MutableClock(Instant.now())
-        val account = Account("owner", "Teste", "owner@example.com", "user")
+        val account = Account("owner", "Teste", "owner@example.com", "admin")
         val store = MemoryStore(authSession(account, clock))
         val group = MuscleGroup("g", "Grupo", true)
         val exercise = Exercise("e", "Exercício", group, emptyList(), EquipmentType.Machine, ExerciseCategory.Strength, active = true)
@@ -93,7 +96,7 @@ class ExecutionPersistenceTest {
             repo.refreshPlan(account.id)
             online = false
             repo.start(account.id, "a")
-            repo.recordSet(account.id, "p", null, RecordedSet(10, "20"))
+            repo.recordSet(account.id, "p", null, RecordedSet(10, "20", true))
             val original = repo.observe(account.id).first().active!!
             db.close()
             db = openDatabase()
@@ -129,6 +132,29 @@ class ExecutionPersistenceTest {
             } catch (_: ExecutionFailure) {
                 assertEquals(1, repo.observe(account.id).first().pendingCount)
             }
+            clock.current = clock.current.plusSeconds(86_400)
+            store.write(authSession(account, clock))
+            authorization = auth().also { it.restore() }
+            repo = repository(db)
+            online = false
+            repo.start(account.id, "b")
+            repo.setAdministrativeMode(account.id, true)
+            repo.recordSet(account.id, "p", null, RecordedSet(8, "25", true))
+            clock.current = clock.current.plusSeconds(30)
+            repo.recordActivity(account.id, false, RecordedActivity(20, 0))
+            repo.setCompletionExceptions(account.id, strength = true, cardio = true, waivePhotos = false, reason = "Treino interrompido")
+            repo.finish(account.id)
+            db.close()
+            db = openDatabase()
+            repo = repository(db)
+            val partial = repo.sessionsForSync(account.id).single { it.workoutId == "b" }
+            assertEquals(0, partial.completedExercises)
+            assertEquals(RecordedActivity(20, 0), partial.cardio)
+            assertEquals(setOf("strength_goal", "cardio_goal", "gym", "cardio"), partial.administrativeActions.map { it.kind }.toSet())
+            assertTrue(partial.administrativeActions.filter { it.decision == AdministrativeDecision.Incomplete }.all { it.reason == "Treino interrompido" })
+            assertTrue(partial.administrativeActions.all { Instant.parse(it.decidedAt) <= Instant.parse(partial.finishedAt) })
+            assertTrue(SessionUpload.from(partial).proofs.isEmpty())
+            assertEquals(4, SessionUpload.from(partial).administrativeActions.size)
         } finally {
             db.executionDao().allSessions().forEach { files.deleteSession(it.id) }
             db.close()

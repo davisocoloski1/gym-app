@@ -60,6 +60,7 @@ internal fun ValidationStatus.label(): String = when (this) {
     ValidationStatus.Approved -> "Aprovado"
     ValidationStatus.Inconclusive -> "Inconclusivo"
     ValidationStatus.Rejected -> "Reprovado"
+    ValidationStatus.Administrative -> "Intervenção administrativa"
 }
 
 @Composable

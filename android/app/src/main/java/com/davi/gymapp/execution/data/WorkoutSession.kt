@@ -13,15 +13,16 @@ import java.util.UUID
 data class RecordedSet(
     val repetitions: Int,
     @SerialName("weight_kg") val weightKg: String,
+    @SerialName("weight_per_side") val weightPerSide: Boolean? = null,
 ) {
     companion object {
-        fun fromInput(repetitions: String, weight: String): RecordedSet? {
+        fun fromInput(repetitions: String, weight: String, weightPerSide: Boolean? = null): RecordedSet? {
             val reps = repetitions.trim().toIntOrNull()?.takeIf { it > 0 } ?: return null
             val normalized = weight.trim().replace(',', '.')
             if (!normalized.matches(Regex("[0-9]+(\\.[0-9]{1,3})?"))) return null
             val load = normalized.toBigDecimalOrNull() ?: return null
             if (load < BigDecimal.ZERO || load > BigDecimal("9999999.999") || load.stripTrailingZeros().scale() > 3) return null
-            return RecordedSet(reps, load.stripTrailingZeros().toPlainString())
+            return RecordedSet(reps, load.stripTrailingZeros().toPlainString(), weightPerSide)
         }
     }
 }
@@ -57,7 +58,26 @@ enum class ValidationStatus {
     @SerialName("approved") Approved,
     @SerialName("inconclusive") Inconclusive,
     @SerialName("rejected") Rejected,
+    @SerialName("administrative") Administrative,
 }
+
+@Serializable
+enum class AdministrativeDecision(val label: String) {
+    @SerialName("waived") Waived("Dispensada"),
+    @SerialName("accept_result") AcceptResult("Resultado mantido"),
+    @SerialName("manual_approval") ManualApproval("Aprovação administrativa"),
+    @SerialName("incomplete") Incomplete("Meta dispensada"),
+}
+
+@Serializable
+data class AdministrativeAction(
+    val kind: String,
+    @SerialName("planned_exercise_id") val plannedExerciseId: String? = null,
+    val decision: AdministrativeDecision,
+    @SerialName("decided_at") val decidedAt: String,
+    val reason: String? = null,
+    @SerialName("actor_id") val actorId: String? = null,
+)
 
 @Serializable
 data class LocalPhoto(
@@ -127,6 +147,9 @@ data class WorkoutSession(
     val remoteStored: Boolean = false,
     val syncError: String? = null,
     val syncBlocked: Boolean = false,
+    val administratorAtStart: Boolean = false,
+    val administrativeMode: Boolean = false,
+    val administrativeActions: List<AdministrativeAction> = emptyList(),
 ) {
     val workout get() = plan.workouts.first { it.id == workoutId }
     val completedExercises get() = workout.exercises.count { isExerciseComplete(it.id) }
@@ -137,11 +160,17 @@ data class WorkoutSession(
         get() {
             val planned = workout.cardio ?: return true
             val actual = cardio ?: return false
-            return actual.durationSeconds >= (planned.durationSeconds ?: return false) &&
-                (actual.distanceMeters ?: return false) >= (planned.distanceMeters ?: return false)
+            val seconds = actual.durationSeconds.toLong()
+            val meters = actual.distanceMeters?.toLong() ?: return false
+            val targetSeconds = planned.durationSeconds?.toLong() ?: return false
+            val targetMeters = planned.distanceMeters?.toLong() ?: return false
+            return (seconds >= targetSeconds && meters * 100 >= targetMeters * 65) ||
+                (meters >= targetMeters && seconds * 100 >= targetSeconds * 65)
         }
 
-    val physicalComplete get() = strengthComplete && cardioComplete
+    val strengthGoalAccepted get() = strengthComplete || administrativeActions.any { it.kind == "strength_goal" }
+    val cardioGoalAccepted get() = cardioComplete || administrativeActions.any { it.kind == "cardio_goal" }
+    val physicalComplete get() = strengthGoalAccepted && cardioGoalAccepted
     val requiredProofs: Set<Pair<ProofKind, String?>>
         get() = buildSet {
             add(ProofKind.Gym to null)
@@ -149,13 +178,17 @@ data class WorkoutSession(
             if (workout.cardio != null) add(ProofKind.Cardio to null)
         }
     val selectedProofs get() = proofs.filter { (it.kind to it.plannedExerciseId) in requiredProofs }
+    fun intervention(kind: ProofKind, exerciseId: String?) = administrativeActions.firstOrNull {
+        it.kind == kind.name.lowercase() && it.plannedExerciseId == exerciseId
+    }
+    fun needsAnalysis(proof: PhotoProof): Boolean = !administrativeMode && intervention(proof.kind, proof.plannedExerciseId) == null
     val proofsComplete get() = requiredProofs.all { (kind, exercise) -> proofAccepted(kind, exercise) }
     val readyForGymPhoto get() = physicalComplete && requiredProofs.filter { it.first != ProofKind.Gym }.all { (kind, exercise) -> proofAccepted(kind, exercise) }
     val canFinish get() = physicalComplete && proofsComplete
     val canCancel get() = !strengthComplete
     val awaitingInitialAnalysis: Boolean
         get() = captures.any { photo ->
-            photo.status == ValidationStatus.Pending && photo.retryAt == 0L && photo.error == null &&
+            needsAnalysis(photo.proof) && photo.status == ValidationStatus.Pending && photo.retryAt == 0L && photo.error == null &&
                 selectedProofs.any { it.id == photo.proof.id }
         }
 
@@ -168,17 +201,20 @@ data class WorkoutSession(
         captures.count { it.proof.kind == kind && it.proof.plannedExerciseId == exerciseId }
 
     fun proofAccepted(kind: ProofKind, exerciseId: String?): Boolean {
+        if (administrativeMode || intervention(kind, exerciseId) != null) return true
         val photo = selectedPhoto(kind, exerciseId) ?: return false
         return when (photo.status) {
             ValidationStatus.Approved -> true
             ValidationStatus.Pending -> !photo.blocked
             ValidationStatus.Inconclusive, ValidationStatus.Rejected -> photoCount(kind, exerciseId) >= MAX_PHOTO_CAPTURES
+            ValidationStatus.Administrative -> false
         }
     }
 
     fun canCapture(kind: ProofKind, exerciseId: String?): Boolean {
+        if (administrativeMode || intervention(kind, exerciseId) != null) return false
         if (finishedAt != null || (kind to exerciseId) !in requiredProofs || photoCount(kind, exerciseId) >= MAX_PHOTO_CAPTURES) return false
-        if (kind == ProofKind.Cardio && !cardioComplete || kind == ProofKind.Gym && !readyForGymPhoto) return false
+        if (kind == ProofKind.Cardio && !cardioGoalAccepted || kind == ProofKind.Gym && !readyForGymPhoto) return false
         val selected = selectedPhoto(kind, exerciseId) ?: return true
         return selected.status == ValidationStatus.Rejected || selected.status == ValidationStatus.Inconclusive || selected.blocked
     }

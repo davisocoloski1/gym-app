@@ -33,7 +33,7 @@ class HistoryReminderRulesTest {
         val plan = WorkoutPlan("plan", "Ficha", null, false, true, true, true, "w", listOf(workout), "signed")
         val time = "2026-12-22T05:50:00Z"
         val local = WorkoutSession("one", "owner", plan, "w", time, "America/Sao_Paulo", "2026-12-21", 0, 0,
-            sets = mapOf("p1" to listOf(RecordedSet(10, "15"), RecordedSet(8, "20")), "p2" to listOf(RecordedSet(12, "18"))), finishedAt = "2026-12-22T06:30:00Z")
+            sets = mapOf("p1" to listOf(RecordedSet(10, "15", true), RecordedSet(8, "20", false)), "p2" to listOf(RecordedSet(12, "18"))), finishedAt = "2026-12-22T06:30:00Z")
         val remote = local.historySummary().copy(localPending = false, syncComplete = true, validation = ValidationStatus.Approved)
         val period = HistoryPeriod(LocalDate.parse("2026-12-21"), LocalDate.parse("2026-12-21"))
         val merged = mergeSessions(listOf(remote), listOf(local), period)
@@ -44,6 +44,10 @@ class HistoryReminderRulesTest {
         assertEquals(3L, trend.setCount)
         assertEquals(30L, trend.totalRepetitions)
         assertEquals("20", trend.maxWeightKg)
+        assertEquals("15", trend.maxPerSideWeightKg)
+        assertEquals("20", trend.maxTotalWeightKg)
+        assertEquals("18", trend.unknownWeightKg)
+        assertEquals(listOf(true, false), local.historyDetail().exercises.first().sets.map { it.weightPerSide })
         assertTrue(mergeSessions(emptyList(), listOf(local), HistoryPeriod(LocalDate.parse("2026-12-22"))).isEmpty())
     }
 

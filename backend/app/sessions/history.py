@@ -48,6 +48,7 @@ def session_history(
                 cardio_distance_meters=session.cardio_distance_meters,
                 validation_status=session.validation_status,
                 sync_complete=session.validation_status != "pending",
+                administrative_actions=session.administrative_actions,
             )
         )
     return Page[SessionHistoryItem](
@@ -70,6 +71,15 @@ def exercise_history(
             func.count(SessionSet.id).label("set_count"),
             func.sum(SessionSet.repetitions).label("total_repetitions"),
             func.max(SessionSet.weight_kg).label("max_weight_kg"),
+            func.max(SessionSet.weight_kg)
+            .filter(SessionSet.weight_per_side.is_(False))
+            .label("max_total_weight_kg"),
+            func.max(SessionSet.weight_kg)
+            .filter(SessionSet.weight_per_side.is_(True))
+            .label("max_per_side_weight_kg"),
+            func.max(SessionSet.weight_kg)
+            .filter(SessionSet.weight_per_side.is_(None))
+            .label("max_unknown_weight_kg"),
         )
         .select_from(WorkoutSession)
         .join(SessionExercise, SessionExercise.session_id == WorkoutSession.id)

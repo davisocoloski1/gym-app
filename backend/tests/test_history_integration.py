@@ -18,6 +18,12 @@ def test_session_and_exercise_history(auth_client, monkeypatch) -> None:
     strength = plan["workouts"][0]["exercises"][0]["exercise"]["id"]
     first = session_payload(plan, 0, days_ago=3)
     first["exercises"][0]["sets"][0]["weight_kg"] = "32.5"
+    first["exercises"][0]["sets"][0]["weight_per_side"] = True
+    first["exercises"][0]["sets"][1] = {
+        "repetitions": 10,
+        "weight_kg": "30",
+        "weight_per_side": False,
+    }
     latest = session_payload(plan, 1, days_ago=1)
     assert client.post(f"{SESSIONS}/sync", json=latest, headers=user).status_code == 201
     assert client.post(f"{SESSIONS}/sync", json=first, headers=user).status_code == 201
@@ -56,6 +62,9 @@ def test_session_and_exercise_history(auth_client, monkeypatch) -> None:
     assert old["session_id"] == first["id"]
     assert old["set_count"] == 4 and old["total_repetitions"] == 40
     assert Decimal(old["max_weight_kg"]) == Decimal("32.5")
+    assert Decimal(old["max_per_side_weight_kg"]) == Decimal("32.5")
+    assert Decimal(old["max_total_weight_kg"]) == Decimal("30")
+    assert Decimal(old["max_unknown_weight_kg"]) == Decimal("25.125")
     date = old["training_date"]
     filtered = client.get(
         url, params={"date_from": date, "date_to": date}, headers=user

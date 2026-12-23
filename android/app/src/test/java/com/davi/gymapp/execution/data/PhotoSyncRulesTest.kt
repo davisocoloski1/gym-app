@@ -60,5 +60,9 @@ class PhotoSyncRulesTest {
         assertEquals(Json.encodeToString(request), Json.encodeToString(SessionUpload.from(updated)))
         val oldJson = Json.encodeToString(session)
         assertTrue(Json.decodeFromString<WorkoutSession>(oldJson).captures.isEmpty())
+        assertEquals(null, Json.decodeFromString<WorkoutSession>(oldJson).sets.getValue("p").single().weightPerSide)
+        val perSide = finalized.copy(sets = mapOf("p" to listOf(RecordedSet(8, "30", true))))
+        val restored = Json.decodeFromString<WorkoutSession>(Json.encodeToString(perSide))
+        assertEquals(true, SessionUpload.from(restored).exercises.single().sets.single().weightPerSide)
     }
 }
